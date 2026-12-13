@@ -3,7 +3,6 @@ package adproxyhttp
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 
 	adproxydomain "github.com/dujiao-next/internal/modules/adproxy/domain"
@@ -30,7 +29,7 @@ func NewAdminHandler(ads AdminService) *AdminHandler {
 	return &AdminHandler{ads: ads}
 }
 
-// GetAdRender 代理广告位渲染请求到 ad-system
+// GetAdRender 为旧版后台保留广告位接口，默认返回空结果。
 func (h *AdminHandler) GetAdRender(c *gin.Context) {
 	slotCode := c.Param("slotCode")
 	if slotCode == "" {
@@ -47,7 +46,6 @@ func (h *AdminHandler) GetAdRender(c *gin.Context) {
 
 	data, err := h.ads.RenderSlot(c.Request.Context(), slotCode, params)
 	if err != nil {
-		// 广告请求失败时静默返回空数据，不影响主业务
 		response.Success(c, nil)
 		return
 	}
@@ -55,19 +53,7 @@ func (h *AdminHandler) GetAdRender(c *gin.Context) {
 	response.Success(c, data)
 }
 
-// PostAdImpression 代理广告曝光上报到 ad-system
+// PostAdImpression 兼容旧版后台，不读取或转发曝光数据。
 func (h *AdminHandler) PostAdImpression(c *gin.Context) {
-	body, err := io.ReadAll(c.Request.Body)
-	if err != nil {
-		response.Error(c, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := h.ads.ReportImpression(c.Request.Context(), json.RawMessage(body)); err != nil {
-		// 曝光上报失败不影响主业务
-		response.Success(c, nil)
-		return
-	}
-
 	response.Success(c, nil)
 }
