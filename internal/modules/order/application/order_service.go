@@ -795,8 +795,8 @@ func generateOrderNo() string {
 	return serial.Generate("DJ")
 }
 
-// guestPasswordMinLength 游客订单密码最小长度
-const guestPasswordMinLength = 6
+// 只限制新订单，旧订单仍可以用原密码查询。
+const guestPasswordMinLength = 12
 
 func validateGuestPassword(password string) error {
 	password = strings.TrimSpace(password)

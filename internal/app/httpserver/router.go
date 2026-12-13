@@ -199,7 +199,7 @@ func SetupRouter(cfg *config.Config, c *container.Container) *gin.Engine {
 	guestReadRule := middleware.RateLimitRule{
 		Prefix:        fmt.Sprintf("%s:rate:guest_orders:read", redisPrefix),
 		WindowSeconds: 60,
-		MaxRequests:   120,
+		MaxRequests:   30,
 		BlockSeconds:  60,
 		MessageKey:    "error.rate_limited",
 	}

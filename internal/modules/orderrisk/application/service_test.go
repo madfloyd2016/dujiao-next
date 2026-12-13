@@ -87,8 +87,14 @@ func testConfig() settingssecurity.OrderRiskControlConfig {
 	return cfg
 }
 
-func TestCheckOrderAllowed_DisabledByDefault(t *testing.T) {
-	svc := NewService(Options{Settings: settingReaderStub{config: settingssecurity.DefaultOrderRiskControlConfig()}})
+func TestCheckOrderAllowed_DefaultsAndOptOut(t *testing.T) {
+	cfg := settingssecurity.DefaultOrderRiskControlConfig()
+	svc := NewService(Options{Settings: settingReaderStub{config: cfg}})
+	if _, err := svc.CheckOrderAllowed(orderriskcontract.CheckInput{IsGuest: true, ClientIP: "192.0.2.5", Items: []orderriskcontract.OrderItem{{ProductID: 1, Quantity: 2}}}); err == nil {
+		t.Fatal("expected default guest quota")
+	}
+	cfg.Enabled = false
+	svc = NewService(Options{Settings: settingReaderStub{config: cfg}})
 	result, err := svc.CheckOrderAllowed(orderriskcontract.CheckInput{
 		IsGuest:  true,
 		ClientIP: "2001:db8:abcd:12::1234",
@@ -200,8 +206,8 @@ func TestCheckOrderAllowed_SettingsReadFailureFailsClosedOnlyForCreate(t *testin
 	if err != nil {
 		t.Fatalf("preview-style check should preserve fail-open behavior, got %v", err)
 	}
-	if preview.ConfigSnapshot.Enabled {
-		t.Fatal("preview fallback config must keep risk control disabled")
+	if !preview.ConfigSnapshot.Enabled {
+		t.Fatal("preview fallback must keep the new default risk policy")
 	}
 
 	_, err = svc.CheckOrderAllowed(orderriskcontract.CheckInput{

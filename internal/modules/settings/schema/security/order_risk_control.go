@@ -51,11 +51,11 @@ type OrderRiskControlConfig struct {
 	Member  OrderRiskMemberPolicy `json:"member"`
 }
 
-// DefaultOrderRiskControlConfig 返回新安装推荐值；总开关默认关闭，避免静默改变订单行为。
+// DefaultOrderRiskControlConfig 返回新安装推荐值；默认开启，已保存的开关和阈值优先。
 func DefaultOrderRiskControlConfig() OrderRiskControlConfig {
 	return OrderRiskControlConfig{
 		Version: orderRiskControlVersion,
-		Enabled: false,
+		Enabled: true,
 		Common:  OrderRiskCommonPolicy{IPBlacklist: []string{}},
 		Guest: OrderRiskGuestPolicy{
 			Enabled:                        true,
@@ -74,9 +74,9 @@ func DefaultOrderRiskControlConfig() OrderRiskControlConfig {
 			Enabled:                       true,
 			MaxPendingOrdersPerUser:       5,
 			MaxPendingOrdersPerIP:         0,
-			MaxQuantityPerProductPerOrder: 0,
+			MaxQuantityPerProductPerOrder: 10,
 			RateLimit: OrderRateLimitConfig{
-				Enabled:       false,
+				Enabled:       true,
 				WindowSeconds: 60,
 				MaxRequests:   10,
 				BlockSeconds:  120,

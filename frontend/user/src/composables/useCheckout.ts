@@ -284,8 +284,8 @@ export function useCheckout() {
   const checkoutMode = ref<'guest' | 'member'>('guest')
   const guestEmail = ref('')
   const guestPassword = ref('')
-  const GUEST_PASSWORD_MIN_LENGTH = 6
-  const guestPasswordValid = computed(() => guestPassword.value.trim().length >= GUEST_PASSWORD_MIN_LENGTH)
+  const GUEST_PASSWORD_MIN_LENGTH = 12
+  const guestPasswordValid = computed(() => Array.from(guestPassword.value.trim()).length >= GUEST_PASSWORD_MIN_LENGTH)
   const guestCaptchaPayload = ref<CaptchaPayload>({})
   const guestTurnstileToken = ref('')
   const guestImageCaptchaRef = ref<InstanceType<typeof ImageCaptcha> | null>(null)
