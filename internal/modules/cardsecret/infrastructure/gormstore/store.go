@@ -66,7 +66,11 @@ func (r *Store) buildListQuery(filter cardsecretcontract.ListFilter) *gorm.DB {
 		query = query.Where("card_secrets.batch_id = ?", filter.BatchID)
 	}
 	if secret := strings.TrimSpace(filter.Secret); secret != "" {
-		query = query.Where("LOWER(card_secrets.secret) LIKE LOWER(?)", "%"+secret+"%")
+		if lookup, ok := r.db.Config.Plugins["dujiao:field-protection"].(interface{ CardLookup(string) string }); ok {
+			query = query.Where("card_secrets.secret_index = ?", lookup.CardLookup(secret))
+		} else {
+			query = query.Where("LOWER(card_secrets.secret) LIKE LOWER(?)", "%"+secret+"%")
+		}
 	}
 	if batchNo := strings.TrimSpace(filter.BatchNo); batchNo != "" {
 		query = query.Joins("LEFT JOIN card_secret_batches ON card_secret_batches.id = card_secrets.batch_id").

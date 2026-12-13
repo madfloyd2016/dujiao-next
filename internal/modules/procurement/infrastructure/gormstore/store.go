@@ -67,7 +67,7 @@ func (s *Store) UpdateStatus(id uint, fromStatus, toStatus string, updates map[s
 		updates = map[string]interface{}{}
 	}
 	updates["status"] = toStatus
-	result := s.db.Model(&procurementdomain.Order{}).
+	result := s.db.Model(&procurementdomain.Order{ID: id}).
 		Where("id = ? AND deleted_at IS NULL AND status = ?", id, fromStatus).
 		Updates(updates)
 	return result.RowsAffected == 1, result.Error

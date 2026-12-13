@@ -26,6 +26,16 @@ func TestJSONDatabaseRoundTrip(t *testing.T) {
 	}
 }
 
+func TestJSONScanTextReplacesPreviousObject(t *testing.T) {
+	value := JSON{"old": true}
+	if err := value.Scan("{\"new\":true}"); err != nil || !reflect.DeepEqual(value, JSON{"new": true}) {
+		t.Fatalf("text JSON: %v, %v", value, err)
+	}
+	if value.Scan(1) == nil {
+		t.Fatal("unsupported column type accepted")
+	}
+}
+
 func TestJSONScanNilCreatesEmptyObject(t *testing.T) {
 	value := JSON{"stale": true}
 	if err := value.Scan(nil); err != nil {

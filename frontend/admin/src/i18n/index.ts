@@ -2128,7 +2128,7 @@ const messages = {
         },
         listTitle: '卡密列表',
         filters: {
-          secretPlaceholder: '搜索卡密内容',
+          secretPlaceholder: '输入完整卡密查询',
           batchNoPlaceholder: '搜索批次号',
         },
         statusAll: '全部状态',
@@ -6869,7 +6869,7 @@ const messages = {
         },
         listTitle: '卡密列表',
         filters: {
-          secretPlaceholder: '搜尋卡密內容',
+          secretPlaceholder: '輸入完整卡密查詢',
           batchNoPlaceholder: '搜尋批次號',
         },
         statusAll: '全部狀態',
@@ -11610,7 +11610,7 @@ const messages = {
         },
         listTitle: 'Secret List',
         filters: {
-          secretPlaceholder: 'Search secret content',
+          secretPlaceholder: 'Search by full card code',
           batchNoPlaceholder: 'Search batch number',
         },
         statusAll: 'All status',

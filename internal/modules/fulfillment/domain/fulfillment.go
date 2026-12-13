@@ -53,3 +53,8 @@ func (f *Fulfillment) TruncatePayload(maxLines int) {
 func (Fulfillment) TableName() string {
 	return "fulfillments"
 }
+
+// FulfillmentPayload exposes the order-bound field for storage encryption.
+func (f *Fulfillment) FulfillmentPayload() (uint, *string) {
+	return f.OrderID, &f.Payload
+}

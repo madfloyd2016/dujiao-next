@@ -15,6 +15,7 @@ import (
 	"github.com/dujiao-next/internal/admincmd"
 	"github.com/dujiao-next/internal/app"
 	databasemigrations "github.com/dujiao-next/internal/bootstrap/database/migrations"
+	"github.com/dujiao-next/internal/bootstrap/database/protection"
 	"github.com/dujiao-next/internal/config"
 	"github.com/dujiao-next/internal/logger"
 	adminapplication "github.com/dujiao-next/internal/modules/identity/admin/application"
@@ -146,9 +147,19 @@ func main() {
 		os.Exit(1)
 	}
 
+	// 在已有库上先检查密钥和显式迁移授权，避免改写旧库。
+	upgrade := os.Getenv("DJ_MIGRATE_PLAINTEXT") == "1"
+	if err := protection.Preflight(gormdb.DB, cfg.App.SecretKey, upgrade); err != nil {
+		stdLog.Fatalf("字段加密检查失败: %v", err)
+	}
+
 	// 自动迁移数据库表
 	if err := databasemigrations.AutoMigrate(); err != nil {
 		stdLog.Fatalf("数据库迁移失败: %v", err)
+	}
+
+	if err := protection.Enable(gormdb.DB, cfg.App.SecretKey, upgrade); err != nil {
+		stdLog.Fatalf("启用字段加密失败: %v", err)
 	}
 
 	// 初始化默认管理员账号

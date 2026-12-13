@@ -250,3 +250,8 @@ func calculateParentStatus(children []lifecycleOrderRecord, currentStatus string
 	}
 	return currentStatus
 }
+
+// FulfillmentPayload exposes the order-bound field for storage encryption.
+func (f *lifecycleFulfillmentRecord) FulfillmentPayload() (uint, *string) {
+	return f.OrderID, &f.Payload
+}

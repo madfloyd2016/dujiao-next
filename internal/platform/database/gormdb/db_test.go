@@ -23,10 +23,16 @@ func (recorder *gormLogRecorder) Printf(format string, args ...interface{}) {
 	_, _ = fmt.Fprintf(&recorder.Buffer, format, args...)
 }
 
-func TestReleaseGORMLoggerDoesNotExposeQueryParameters(t *testing.T) {
+func TestGORMLoggerDoesNotExposeQueryParameters(t *testing.T) {
+	for _, mode := range []string{" release ", "debug"} {
+		t.Run(mode, func(t *testing.T) { checkRedaction(t, mode) })
+	}
+}
+
+func checkRedaction(t *testing.T, mode string) {
 	recorder := &gormLogRecorder{}
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
-		Logger: newGORMLogger(" release ", recorder),
+		Logger: newGORMLogger(mode, recorder),
 	})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)

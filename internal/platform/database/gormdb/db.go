@@ -91,15 +91,16 @@ func useSQLiteReadPool(db *gorm.DB, dsn string, pool DBPoolConfig) error {
 }
 
 func newGORMLogger(mode string, writer gormlogger.Writer) gormlogger.Interface {
-	if !strings.EqualFold(strings.TrimSpace(mode), "release") {
-		return gormlogger.Default.LogMode(gormlogger.Info)
+	level := gormlogger.Warn
+	if strings.EqualFold(strings.TrimSpace(mode), "debug") {
+		level = gormlogger.Info
 	}
 	if writer == nil {
 		writer = log.New(os.Stdout, "\r\n", log.LstdFlags)
 	}
 	return gormlogger.New(writer, gormlogger.Config{
 		SlowThreshold:             2 * time.Second,
-		LogLevel:                  gormlogger.Warn,
+		LogLevel:                  level,
 		IgnoreRecordNotFoundError: true,
 		ParameterizedQueries:      true,
 		Colorful:                  false,
