@@ -615,7 +615,7 @@ const messages = {
         rollbackFailed: '回滚失败',
         copy: '复制命令',
         copyFailed: '复制失败，请手动选中复制',
-        dockerHint: '在 docker-compose.yml 所在目录执行以下命令拉取新镜像并重建容器：',
+        dockerHint: '先备份数据和密钥，在已核验的加固版源码目录构建镜像，再用原有配置和数据卷重建容器。',
         blocked: {
           container: '检测到当前运行在容器中，不支持一键升级 —— 容器内替换程序文件后，下次重建容器会回到镜像里的旧版本。',
           source_build: '当前运行的是本地编译版本，不支持一键升级。请使用官方发布的二进制或镜像。',
@@ -5350,7 +5350,7 @@ const messages = {
         rollbackFailed: '回滾失敗',
         copy: '複製指令',
         copyFailed: '複製失敗，請手動選取複製',
-        dockerHint: '在 docker-compose.yml 所在目錄執行以下指令拉取新映像並重建容器：',
+        dockerHint: '先備份資料和金鑰，在已核驗的加固版原始碼目錄建置映像，再以原有設定和資料卷重建容器。',
         blocked: {
           container: '偵測到當前運行在容器中，不支援一鍵升級 —— 容器內替換程式檔案後，下次重建容器會回到映像裡的舊版本。',
           source_build: '當前運行的是本地編譯版本，不支援一鍵升級。請使用官方發布的二進位檔或映像。',
@@ -10085,7 +10085,7 @@ const messages = {
         rollbackFailed: 'Rollback failed',
         copy: 'Copy command',
         copyFailed: 'Copy failed, please select and copy manually',
-        dockerHint: 'Run the following in the directory containing docker-compose.yml to pull the new image and recreate the container:',
+        dockerHint: 'Back up the data and keys. Build from the verified fork checkout, then recreate the container with the same settings and volumes.',
         blocked: {
           container: 'This instance runs inside a container, where one-click upgrade is not supported — replacing the binary in the container is undone the next time the container is recreated from its image.',
           source_build: 'This is a locally built binary, which cannot self-update. Please use an official release binary or image.',

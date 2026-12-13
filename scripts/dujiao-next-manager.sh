@@ -4,9 +4,9 @@ set -Eeuo pipefail
 umask 077
 
 readonly MANAGER_VERSION="1.0.0"
-readonly GITHUB_REPOSITORY="dujiao-next/dujiao-next"
+readonly GITHUB_REPOSITORY="madfloyd2016/dujiao-next"
 readonly GITHUB_API_URL="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest"
-readonly MANAGER_SOURCE_URL="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/scripts/dujiao-next-manager.sh"
+readonly MANAGER_SOURCE_URL="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/security/hardened/scripts/dujiao-next-manager.sh"
 readonly SERVICE_USER="dujiao"
 readonly SERVICE_GROUP="dujiao"
 readonly APP_SERVICE="dujiao-next.service"
@@ -323,7 +323,7 @@ archive_name_for() {
 
 validate_download_url() {
   local url=$1
-  [[ "$url" =~ ^https://github\.com/dujiao-next/dujiao-next/releases/download/[^/]+/[^/?#]+$ ]]
+  [[ "$url" =~ ^https://github\.com/madfloyd2016/dujiao-next/releases/download/[^/]+/[^/?#]+$ ]]
 }
 
 validate_effective_download_url() {
@@ -680,7 +680,7 @@ generate_config() {
   local helper
   helper=$(write_yaml_helper)
   printf '%s\0' "$@" | python3 "$helper" generate "$template" "$destination" || return 1
-  chown "$SERVICE_USER:$SERVICE_GROUP" "$destination" || return 1
+  chown "root:$SERVICE_GROUP" "$destination" || return 1
   chmod 0640 "$destination"
 }
 
@@ -689,7 +689,7 @@ config_patch_admin_path() {
   local helper
   helper=$(write_yaml_helper)
   printf '%s\0' "$admin_path" | python3 "$helper" patch-admin-path "$CONFIG_FILE" || return 1
-  chown "$SERVICE_USER:$SERVICE_GROUP" "$CONFIG_FILE" || return 1
+  chown "root:$SERVICE_GROUP" "$CONFIG_FILE" || return 1
   chmod 0640 "$CONFIG_FILE"
 }
 
@@ -697,7 +697,7 @@ config_clear_bootstrap() {
   local helper
   helper=$(write_yaml_helper)
   python3 "$helper" clear-bootstrap "$CONFIG_FILE" || return 1
-  chown "$SERVICE_USER:$SERVICE_GROUP" "$CONFIG_FILE" || return 1
+  chown "root:$SERVICE_GROUP" "$CONFIG_FILE" || return 1
   chmod 0640 "$CONFIG_FILE"
 }
 
@@ -705,7 +705,7 @@ config_disable_email() {
   local helper
   helper=$(write_yaml_helper)
   python3 "$helper" disable-email "$CONFIG_FILE" || return 1
-  chown "$SERVICE_USER:$SERVICE_GROUP" "$CONFIG_FILE" || return 1
+  chown "root:$SERVICE_GROUP" "$CONFIG_FILE" || return 1
   chmod 0640 "$CONFIG_FILE"
 }
 
@@ -874,7 +874,9 @@ create_service_user() {
     state_set user_created "true"
   fi
   mkdir -p -- "$INSTALL_DIR" "${INSTALL_DIR}/db" "${INSTALL_DIR}/uploads" "${INSTALL_DIR}/logs" "$REDIS_DATA_DIR" "$ETC_DIR"
-  chown -R "$SERVICE_USER:$SERVICE_GROUP" "$INSTALL_DIR" "$(dirname "$REDIS_DATA_DIR")"
+  chown root:"$SERVICE_GROUP" "$INSTALL_DIR"
+  chown -R "$SERVICE_USER:$SERVICE_GROUP" "${INSTALL_DIR}/db" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/uploads" "$(dirname "$REDIS_DATA_DIR")"
+  chmod 0750 "${INSTALL_DIR}/db" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/uploads"
   chown root:"$SERVICE_GROUP" "$ETC_DIR"
   chmod 0750 "$INSTALL_DIR" "$REDIS_DATA_DIR" "$ETC_DIR"
 }
@@ -945,7 +947,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=${INSTALL_DIR}
+ReadWritePaths=${INSTALL_DIR}/db ${INSTALL_DIR}/uploads ${INSTALL_DIR}/logs
 UMask=0027
 
 [Install]
@@ -1003,8 +1005,8 @@ fetch_release() {
   binary_size=$(stat -c '%s' "$binary_path")
   ((binary_size >= MIN_BINARY_BYTES && binary_size <= MAX_BINARY_BYTES)) || die "Release 二进制大小异常"
 
-  install -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0755 "$binary_path" "$APP_BINARY"
-  install -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0640 "$config_path" "$CONFIG_EXAMPLE"
+  install -o root -g "$SERVICE_GROUP" -m 0755 "$binary_path" "$APP_BINARY"
+  install -o root -g "$SERVICE_GROUP" -m 0640 "$config_path" "$CONFIG_EXAMPLE"
   state_set release_version "$tag"
 }
 
@@ -1678,7 +1680,7 @@ verify_local_admin_path() {
 
 restore_application_config() {
   local backup=$1
-  install -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0640 "$backup" "$CONFIG_FILE"
+  install -o root -g "$SERVICE_GROUP" -m 0640 "$backup" "$CONFIG_FILE"
 }
 
 apply_admin_path_change() {

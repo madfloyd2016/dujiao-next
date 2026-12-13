@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - dev
+      - security/hardened
   pull_request:
 
 permissions:

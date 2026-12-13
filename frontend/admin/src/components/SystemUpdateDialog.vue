@@ -104,7 +104,7 @@ const POLL_INTERVAL = 1500
 // 重启探活上限：systemd 拉起 + 数据库迁移在慢机器上可能要几十秒
 const RESTART_TIMEOUT_MS = 120_000
 
-const dockerUpgradeCommand = 'docker compose pull && docker compose up -d'
+const dockerUpgradeCommand = 'docker build -t dujiao-next:local .'
 
 const renderedReleaseNotes = computed(() => {
   const raw = checkResult.value?.release_notes

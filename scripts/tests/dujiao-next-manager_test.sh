@@ -147,9 +147,9 @@ assert_equal "builds exact GoReleaser asset name" \
   "dujiao-next_v1.5.0_Linux_x86_64.tar.gz" \
   "$(archive_name_for v1.5.0 x86_64)"
 assert_success "accepts trusted GitHub asset URL" validate_download_url \
-  "https://github.com/dujiao-next/dujiao-next/releases/download/v1.5.0/dujiao-next_v1.5.0_Linux_x86_64.tar.gz"
+  "https://github.com/madfloyd2016/dujiao-next/releases/download/v1.5.0/dujiao-next_v1.5.0_Linux_x86_64.tar.gz"
 assert_failure "rejects lookalike GitHub host" validate_download_url \
-  "https://github.com.evil.invalid/dujiao-next/dujiao-next/releases/download/v1.5.0/file.tar.gz"
+  "https://github.com.evil.invalid/madfloyd2016/dujiao-next/releases/download/v1.5.0/file.tar.gz"
 assert_success "accepts GitHub release asset CDN" validate_effective_download_url \
   "https://release-assets.githubusercontent.com/github-production-release-asset/example"
 assert_failure "rejects lookalike release asset CDN" validate_effective_download_url \
@@ -162,11 +162,11 @@ cat > "$release_json" <<'JSON'
   "assets": [
     {
       "name": "dujiao-next_v1.5.0_Linux_x86_64.tar.gz",
-      "browser_download_url": "https://github.com/dujiao-next/dujiao-next/releases/download/v1.5.0/dujiao-next_v1.5.0_Linux_x86_64.tar.gz"
+      "browser_download_url": "https://github.com/madfloyd2016/dujiao-next/releases/download/v1.5.0/dujiao-next_v1.5.0_Linux_x86_64.tar.gz"
     },
     {
       "name": "dujiao-next_1.5.0_checksums.txt",
-      "browser_download_url": "https://github.com/dujiao-next/dujiao-next/releases/download/v1.5.0/dujiao-next_1.5.0_checksums.txt"
+      "browser_download_url": "https://github.com/madfloyd2016/dujiao-next/releases/download/v1.5.0/dujiao-next_1.5.0_checksums.txt"
     }
   ]
 }
@@ -232,7 +232,7 @@ assert_not_contains "Redis config stays compatible with Redis 6" "$redis_config"
 
 app_unit=$(render_app_unit)
 assert_contains "app unit always restarts" "$app_unit" "Restart=always"
-assert_contains "app unit allows only install directory writes" "$app_unit" "ReadWritePaths=${INSTALL_DIR}"
+assert_contains "app unit confines writes to runtime data" "$app_unit" "ReadWritePaths=${INSTALL_DIR}/db ${INSTALL_DIR}/uploads ${INSTALL_DIR}/logs"
 assert_contains "app unit preserves system protection" "$app_unit" "ProtectSystem=strict"
 redis_unit=$(render_redis_unit)
 assert_contains "Redis unit uses dedicated config" "$redis_unit" "ExecStart=/usr/bin/redis-server ${REDIS_CONFIG}"

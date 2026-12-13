@@ -2,10 +2,9 @@ package version
 
 // Version is the application version, injected at build time via ldflags.
 // Example: go build -ldflags "-X github.com/dujiao-next/internal/version.Version=v1.2.3"
-var Version = "v1.0.0"
+var Version = "v0.0.0-secure.dev"
 
-// BuildType 标识二进制来源。CI 正式发布（goreleaser / Dockerfile）注入 "release"，
-// 本地 go build / go run 保持默认 "source"。
+// BuildType 标识二进制来源。本分支的 Docker 和归档构建均保持 "source"。
 // 一键升级只对 release 产物开放 —— 本地构建的版本号是占位值，
 // 自动替换会把开发者自己编译的二进制覆盖掉。
 var BuildType = BuildTypeSource

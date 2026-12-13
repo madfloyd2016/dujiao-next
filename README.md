@@ -3,21 +3,9 @@
 Dujiao-Next is a digital goods e-commerce platform. This repository contains the complete
 application: the Go backend, the customer storefront, and the admin panel.
 
-## ❤️ Brand Partners (Sponsors)
-
-<table>
-<tr>
-<td width="180"><a href="https://niub.me"><img src="assets/partners/niub.png" alt="openmodel" width="150"></a></td>
-<td> <a href="https://niub.me">NIUB — 数字服务，一站直达(DujiaoNext自营旗舰店)</a> 正在寻找更便捷的 AI 服务、社交账号或数字礼品卡？NIUB（niub.me）专注提供多种虚拟商品与数字服务，让不同类型的数字需求都能在一个站点完成选购。</td>
-</tr>
-<tr>
-<td width="180"><a href="https://t.me/okktrxbot"><img src="assets/partners/okk-bot.png" alt="openmodel" width="150"></a></td>
-<td> <a href="https://t.me/okktrxbot">OKK能量-能量租赁 · 转 USDT 省 80%+ 手续费 · 钱包出入账实时监听 · 群聊秒查地址</a> 转 USDT 前先租一笔能量，比直接消耗 TRX 更省手续费。能量谷峰计价制，采用全网智能比价，自动选择最低报价。</td>
-</tr>
-
-
-
-</table>
+> 本分支是基于 [Dujiao-Next](https://github.com/dujiao-next/dujiao-next/tree/48c968a14c15bba2b2429c5a28a520c163a66e5c) 的独立加固版。
+> 部署请先阅读[加固版说明](#部署独立加固版)，尤其是旧库迁移和密钥备份要求。
+> 本分支关闭了后台广告外联和在线替换程序文件的功能。更新前请复核本仓库的变更并手动构建。
 
 ## Tech Stack
 
@@ -25,7 +13,7 @@ application: the Go backend, the customer storefront, and the admin panel.
 | --- | --- |
 | Backend | Go 1.26 · Gin · GORM · SQLite / PostgreSQL |
 | Auth | JWT (separate admin / user realms) · Casbin RBAC · TOTP 2FA |
-| Async | asynq on Redis (optional — the server runs without it) |
+| Async | asynq on Redis (required for background jobs and one-time login challenges) |
 | Config | Viper (`config.yml`) |
 | Frontend | Vue 3 · Vite · TypeScript · Tailwind CSS v4 · pnpm 10 |
 | Admin UI | shadcn-vue / reka-ui |
@@ -96,7 +84,9 @@ Every `/api/v1/admin/...` route passes through Casbin. The permission catalog is
 from the live route table, but the **built-in roles are hand-maintained** in
 `internal/authz/bootstrap.go`. Adding an admin route without adding it to a role seed leaves
 that route reachable only by the super admin. `internal/app/httpserver/rbac_coverage_test.go`
-checks that every registered route is covered.
+checks that every registered route is covered. The additional super-admin checks in
+`internal/authz/service.go` take precedence over stored grants and admin API tokens.
+An existing bootstrap username never restores a revoked super-admin grant at startup.
 
 ## Build Tags
 
@@ -153,68 +143,50 @@ version; see `src/templates/registry.ts`. Append `?template=vault` to preview on
 **i18n.** Both frontends and all API responses are localized — Simplified Chinese, Traditional
 Chinese, and English. Do not hard-code user-facing strings on either side.
 
-## Quick Start (Deploy)
+## 部署独立加固版
 
-### Official one-click installer (Ubuntu / Debian)
+### 构建与首次配置
 
-On a fresh Ubuntu 22.04+ or Debian 12+ server, download and run the official
-interactive installer:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/dujiao-next/dujiao-next/main/scripts/dujiao-next-manager.sh \
-  -o /tmp/dujiao-next-manager.sh
-sudo bash /tmp/dujiao-next-manager.sh install
-```
-
-The installer deploys the release binary with systemd, an isolated local Redis,
-Nginx, SQLite, and a Let's Encrypt certificate. After installation, reopen the
-management menu with:
+从本 fork 的 `security/hardened` 分支构建，记录部署的提交号。上游安装脚本和上游镜像不包含这些更改。本仓库的安装脚本依赖本 fork 自行发布的二进制归档，首次部署可直接从源码构建。
 
 ```bash
-sudo dujiao-next-manager
+git clone --branch security/hardened --single-branch https://github.com/madfloyd2016/dujiao-next.git
+cd dujiao-next
+git rev-parse HEAD
+docker build -t dujiao-next:local .
+(umask 077 && set -C && cat config.yml.example > config.yml)
 ```
 
-Common automation-friendly commands are also available:
+- 在受信终端分别运行三次 `openssl rand -hex 32`，将三个独立的随机值分别填入 `app.secret_key`、`jwt.secret`、`user_jwt.secret`。保护配置文件，密钥与数据库备份分开保管。**已有数据库必须沿用原来的 `app.secret_key`**，直接替换会导致数据无法解密。
+- 保持 `server.mode` 为 `release`。本机二进制默认监听 `127.0.0.1`。Docker 容器内将 `server.host` 改成 `0.0.0.0`，只在宿主机回环地址发布端口。为 `web.admin_path` 设置独立路径。
+- 在私有网络准备有密码的 Redis，分别配置 `redis` 和 `queue` 的主机、端口、密码和不同库号。Docker 中用 Redis 的内部 DNS 名称。不要向公网发布 Redis 或数据库端口。二次验证登录需要可用的 Redis，异步发货和超时任务需要队列与 worker。
+- 用 HTTPS 反向代理，覆盖客户端自行传入的转发头。`server.trusted_proxies` 仅填服务实际看到的代理地址，验证客户端 IP 能正确区分。保持同源，跨域时在 `cors.allowed_origins` 逐条列出可信 HTTPS 来源。限制后台页面和整个 `/api/v1/admin` 入口仅供 VPN 或指定地址访问。
+- 下例假设 Redis 已接入名为 `shop-private` 的 Docker 网络。Linux 宿主机上确保容器用户 `10001:10001` 可读挂载的配置文件，例如由 root 持有、组设为 10001、权限设为 0640。使用绑定目录时还须允许该用户写入数据、上传和日志目录。
 
 ```bash
-sudo dujiao-next-manager status
-sudo dujiao-next-manager logs app
-sudo dujiao-next-manager restart
-sudo dujiao-next-manager configure-domain
-sudo dujiao-next-manager configure-admin-path
-sudo dujiao-next-manager renew-cert
-sudo dujiao-next-manager admin-reset-password
-sudo dujiao-next-manager admin-reset-2fa
-sudo dujiao-next-manager uninstall
+docker run -d --name dujiao-next --network shop-private \
+  -p 127.0.0.1:8080:8080 --cap-drop=ALL --security-opt=no-new-privileges \
+  --mount "type=bind,src=$PWD/config.yml,dst=/app/config.yml,readonly" \
+  -v dujiao-db:/app/db -v dujiao-uploads:/app/uploads -v dujiao-logs:/app/logs \
+  dujiao-next:local
+curl --fail http://127.0.0.1:8080/health
 ```
 
-The first release supports a single non-wildcard domain on Ubuntu/Debian only.
-It does not adopt an existing manual installation. If SMTP is skipped, configure
-it in the admin panel before enabling email-verification registration. Application
-data lives in `/opt/dujiao-next`; installer state is stored in
-`/etc/dujiao-next/install-state.json`. TLS failures leave only the ACME challenge
-endpoint enabled, and `install` can be rerun after DNS or firewall repair. Safe
-uninstall creates and verifies a `0600` recovery archive under
-`/var/backups/dujiao-next` before deleting managed data.
+### 旧库迁移与回滚
 
-### Manual binary installation
+新库自动初始化。检测到已有卡密、支付渠道、发货或采购记录时，首次启动会要求显式迁移。迁移会修改数据格式，先用副本演练。
 
-Download the latest `dujiao-next_*.tar.gz` from [Releases](https://github.com/dujiao-next/dujiao-next/releases):
+1. 关闭流量，停止所有旧版 API 和 worker，确认没有其他写入。完整备份数据库、上传文件、配置和原程序，验证能恢复，预留事务日志和磁盘空间。
+2. 只启动一个加固版进程，临时设置 `DJ_MIGRATE_PLAINTEXT=1`。Docker 运行时将 `-e DJ_MIGRATE_PLAINTEXT=1` 放在镜像名前，并挂载**原数据库**及匹配的配置。字段转换与密钥校验记录在同一个事务里提交。
+3. 成功后移除迁移变量，用同一密钥重新启动，核对卡密、支付配置和历史交付记录，再恢复 worker 与流量。迁移期间禁止新旧版本混用。回滚时恢复迁移前的备份、配置与对应版本，切勿让旧程序直接写入新库。
 
-```bash
-tar -xzf dujiao-next_*.tar.gz
-cp config.yml.example config.yml
-# edit config.yml: set jwt.secret, user_jwt.secret, and web.admin_path
-./dujiao-next
-```
+加密范围包括卡密正文、支付渠道配置、发货正文和采购单的上游交付正文。卡密搜索改为忽略大小写的完整匹配。订单个人信息、结构化物流、导出、邮件和迁移前的数据库快照仍需单独保护。历史备份和数据库日志中可能留有迁移前的内容。
 
-Full instructions: https://dujiao-next.com/deploy/
+### 开放收款前
 
-Or with Docker:
-
-```bash
-docker run -d -p 8080:8080 -v $PWD/config.yml:/app/config.yml:ro dujiaonext/dujiao-next:latest
-```
+- 首次启动后立即更换初始管理员密码，清空 `bootstrap` 中的临时凭据，保护启动日志，启用管理员二次验证并离线保存恢复码。确认至少保留一名可登录的超级管理员。复查普通账号与 API Token 的权限，尤其是授权、卡密导出和重置二次验证。
+- 新配置的管理员令牌默认有效 4 小时。新游客订单密码至少 12 个字符，已下单的游客仍可使用原密码。新装默认开启下单风控，每个游客 IP 最多同时有 2 笔待支付订单，同一商品每单最多 1 件，会员同一商品每单最多 10 件。已有设置优先，升级后手动核对。
+- 在支付商沙箱验证签名、重复通知、失败重试、余额退款和库存释放。逐笔核对收款与发货记录，确认异常订单能告警和人工处理。不要仅凭健康检查判断可以正式收款。
 
 ## Quick Start (Develop)
 
@@ -278,6 +250,6 @@ the process — including indirectly, by calling a service that queries on its o
 settings you need *before* opening the transaction, and keep outbound HTTP calls (payment
 gateways and the like) outside it.
 
-## Online Documentation
+## Upstream reference
 
-- https://dujiao-next.com
+- [Dujiao-Next documentation](https://dujiao-next.com) covers upstream functionality. Follow the deployment instructions in this branch for this build.
