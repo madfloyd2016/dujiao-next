@@ -138,6 +138,12 @@ func (a *paypalAdapter) QueryPayment(ctx context.Context, raw jsonmap.JSON, prov
 		return nil, mapPaypalError(err)
 	}
 
+	// capture 返回 PayPal 原生状态，后续仍由回调事务核对实际金额和币种。
+	status, ok := paypal.ToPaymentStatus("", result.Status)
+	if !ok || result.OrderID != strings.TrimSpace(providerRef) || (status == constants.PaymentStatusSuccess && result.CaptureID == "") {
+		return nil, paymentcontract.ErrGatewayResponseInvalid
+	}
+
 	// amount 解析失败时返回零值：wrapper 仅做适配，金额异常的语义边界（对账失败 / 网关返回脏数据）
 	// 留给上游业务层判定，wrapper 不擅自报错。
 	amount := money.Amount{}
@@ -149,7 +155,7 @@ func (a *paypalAdapter) QueryPayment(ctx context.Context, raw jsonmap.JSON, prov
 
 	return &paymentcontract.GatewayQueryResult{
 		ProviderRef: gatewaycommon.PickFirstNonEmpty(result.OrderID, providerRef),
-		Status:      result.Status,
+		Status:      status,
 		Amount:      amount,
 		Currency:    strings.ToUpper(strings.TrimSpace(result.Currency)),
 		PaidAt:      result.PaidAt,

@@ -73,8 +73,8 @@ func TestRespondPaymentCallbackError(t *testing.T) {
 
 			respondPaymentCallbackError(c, tt.err)
 
-			if recorder.Code != http.StatusOK {
-				t.Fatalf("HTTP status = %d, want %d", recorder.Code, http.StatusOK)
+			if recorder.Code != tt.code {
+				t.Fatalf("HTTP status = %d, want %d", recorder.Code, tt.code)
 			}
 			var body response.Response
 			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
@@ -85,6 +85,51 @@ func TestRespondPaymentCallbackError(t *testing.T) {
 			}
 			if body.Msg != tt.msg {
 				t.Fatalf("msg = %q, want %q; body=%s", body.Msg, tt.msg, recorder.Body.String())
+			}
+		})
+	}
+}
+
+type testWebhookService struct {
+	err error
+}
+
+func (s testWebhookService) HandlePaypalWebhook(WebhookCallbackInput) (*paymentdomain.Payment, string, error) {
+	return nil, "paypal", s.err
+}
+
+func (s testWebhookService) HandleStripeWebhook(WebhookCallbackInput) (*paymentdomain.Payment, string, error) {
+	return nil, "stripe", s.err
+}
+
+func (s testWebhookService) HandleDujiaoPayWebhook(WebhookCallbackInput) (*paymentdomain.Payment, string, error) {
+	return nil, "dujiaopay", s.err
+}
+
+func TestWebhookAcknowledgesOnlySuccessfulProcessing(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name    string
+		channel string
+		err     error
+		want    int
+	}{
+		{"accepted", "1", nil, http.StatusOK},
+		{"bad query", "invalid", nil, http.StatusBadRequest},
+		{"invalid callback", "1", ErrPaymentInvalid, http.StatusBadRequest},
+		{"gateway unavailable", "1", ErrPaymentGatewayRequestFailed, http.StatusBadGateway},
+		{"storage unavailable", "1", errors.New("storage unavailable"), http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := gin.New()
+			RegisterWebhookRoutes(router, NewWebhookHandler(testWebhookService{err: tc.err}, nil))
+			for _, provider := range []string{"paypal", "stripe", "dujiaopay"} {
+				recorder := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, "/payments/webhook/"+provider+"?channel_id="+tc.channel, strings.NewReader("{}"))
+				router.ServeHTTP(recorder, req)
+				if recorder.Code != tc.want {
+					t.Errorf("%s response = %d, want %d", provider, recorder.Code, tc.want)
+				}
 			}
 		})
 	}

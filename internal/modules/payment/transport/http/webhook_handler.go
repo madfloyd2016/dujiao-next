@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"html/template"
 	"io"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	ginutil "github.com/dujiao-next/internal/platform/http/ginutil"
 
 	"github.com/dujiao-next/internal/constants"
+	"github.com/dujiao-next/internal/i18n"
 	"github.com/dujiao-next/internal/platform/http/response"
 	"github.com/dujiao-next/internal/shared/jsonmap"
 
@@ -81,13 +83,13 @@ func (h *WebhookHandler) PaypalWebhook(c *gin.Context) {
 	var query PaypalWebhookQuery
 	if err := c.ShouldBindQuery(&query); err != nil {
 		log.Warnw("paypal_webhook_query_invalid", "error", err)
-		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
+		respondWebhookBadRequest(c, err)
 		return
 	}
 	body, err := readWebhookBody(c)
 	if err != nil {
 		log.Warnw("paypal_webhook_body_read_failed", "channel_id", query.ChannelID, "error", err)
-		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
+		respondWebhookBadRequest(c, err)
 		return
 	}
 	log.Infow("paypal_webhook_received",
@@ -126,12 +128,15 @@ func (h *WebhookHandler) PaypalWebhook(c *gin.Context) {
 func (h *WebhookHandler) StripeWebhook(c *gin.Context) {
 	log := ginutil.RequestLog(c)
 	var query StripeWebhookQuery
-	_ = c.ShouldBindQuery(&query)
+	if err := c.ShouldBindQuery(&query); err != nil {
+		respondWebhookBadRequest(c, err)
+		return
+	}
 
 	body, err := readWebhookBody(c)
 	if err != nil {
 		log.Warnw("stripe_webhook_body_read_failed", "channel_id", query.ChannelID, "error", err)
-		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
+		respondWebhookBadRequest(c, err)
 		return
 	}
 	log.Infow("stripe_webhook_received",
@@ -168,12 +173,15 @@ func (h *WebhookHandler) StripeWebhook(c *gin.Context) {
 func (h *WebhookHandler) DujiaoPayWebhook(c *gin.Context) {
 	log := ginutil.RequestLog(c)
 	var query DujiaoPayWebhookQuery
-	_ = c.ShouldBindQuery(&query)
+	if err := c.ShouldBindQuery(&query); err != nil {
+		respondWebhookBadRequest(c, err)
+		return
+	}
 
 	body, err := readWebhookBody(c)
 	if err != nil {
 		log.Warnw("dujiaopay_webhook_body_read_failed", "channel_id", query.ChannelID, "error", err)
-		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
+		respondWebhookBadRequest(c, err)
 		return
 	}
 	log.Infow("dujiaopay_webhook_received",
@@ -277,8 +285,34 @@ func (h *WebhookHandler) enqueuePaymentExceptionAlert(c *gin.Context, data jsonm
 	}
 }
 
+func respondWebhookBadRequest(c *gin.Context, err error) {
+	status := http.StatusBadRequest
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		status = http.StatusRequestEntityTooLarge
+	}
+	response.ErrorWithHTTPStatus(c, status, response.CodeBadRequest, i18n.T(i18n.ResolveLocale(c), "error.bad_request"))
+}
+
+// 网关根据 HTTP 状态确认投递，不能用商城 API 的 HTTP 200 包装处理失败。
 func respondPaymentCallbackError(c *gin.Context, err error) {
-	respondWithMappedError(c, err, paymentCallbackErrorRules, response.CodeInternal, "error.payment_callback_failed")
+	locale := i18n.ResolveLocale(c)
+	if retryAfter := retryAfterSeconds(err); retryAfter > 0 {
+		c.Header("Retry-After", strconv.FormatInt(retryAfter, 10))
+		response.ErrorWithHTTPStatus(c, http.StatusTooManyRequests, response.CodeTooManyRequests, i18n.T(locale, "error.risk_order_rate_limited"))
+		return
+	}
+	for _, rule := range paymentCallbackErrorRules {
+		if errors.Is(err, rule.target) {
+			status := rule.code
+			if errors.Is(err, ErrPaymentGatewayRequestFailed) {
+				status = http.StatusBadGateway
+			}
+			response.ErrorWithHTTPStatus(c, status, rule.code, i18n.T(locale, rule.key))
+			return
+		}
+	}
+	response.ErrorWithHTTPStatus(c, http.StatusInternalServerError, response.CodeInternal, i18n.T(locale, "error.payment_callback_failed"))
 }
 
 var paymentCallbackErrorRules = concatMappedErrors(

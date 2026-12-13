@@ -121,15 +121,15 @@ func (s *PaymentService) applyWalletRechargePaymentUpdate(payment *paymentdomain
 		adoptVerifiedLegacyDujiaoPayCurrency(lockedPayment, status, input)
 		paymentVal = lockedPayment
 		if lockedPayment.Status == constants.PaymentStatusSuccess && (!input.manualConfirm || recharge.Status == constants.WalletRechargeStatusSuccess) {
-			_, err := updateCallbackMetaWithRepo(paymentRepo, lockedPayment, constants.PaymentStatusSuccess, input)
+			_, err := updateCallbackMetaWithRepo(paymentRepo, lockedPayment, input)
 			return err
 		}
 		if lockedPayment.Status == status && !input.manualConfirm {
-			_, err := updateCallbackMetaWithRepo(paymentRepo, lockedPayment, status, input)
+			_, err := updateCallbackMetaWithRepo(paymentRepo, lockedPayment, input)
 			return err
 		}
 		if !canApplyWalletRechargeCallback(lockedPayment.Status, recharge.Status, status) {
-			_, err := updateCallbackMetaWithRepo(paymentRepo, lockedPayment, lockedPayment.Status, input)
+			_, err := updateCallbackMetaWithRepo(paymentRepo, lockedPayment, input)
 			return err
 		}
 

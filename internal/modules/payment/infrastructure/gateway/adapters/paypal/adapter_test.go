@@ -140,3 +140,50 @@ func TestPaypalAdapter_MapPaypalError(t *testing.T) {
 		})
 	}
 }
+
+func TestPaypalAdapterCaptureUsesPaymentStatus(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		want   string
+	}{
+		{"COMPLETED", constants.PaymentStatusSuccess},
+		{"PENDING", constants.PaymentStatusPending},
+		{"DECLINED", constants.PaymentStatusFailed},
+		{"UNHANDLED", ""},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/v1/oauth2/token":
+					_, _ = w.Write([]byte("{\"access_token\":\"test\"}"))
+				case "/v2/checkout/orders/ORDER-1/capture":
+					if got := r.Header.Get("Prefer"); got != "return=representation" {
+						t.Errorf("capture Prefer = %q", got)
+					}
+					_, _ = w.Write([]byte(`{"id":"ORDER-1","status":"COMPLETED","purchase_units":[{"payments":{"captures":[{"id":"CAP-1","status":"` + tc.status + `","amount":{"currency_code":"USD","value":"12.34"}}]}}]}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+
+			config := jsonmap.JSON{
+				"client_id": "test", "client_secret": "test", "base_url": server.URL,
+				"return_url": "https://shop.example.com/return", "cancel_url": "https://shop.example.com/cancel",
+				"webhook_id": "WH-TEST",
+			}
+			result, err := NewPaypalAdapter().(paymentcontract.GatewayCapturer).QueryPayment(t.Context(), config, "ORDER-1")
+			if tc.want == "" {
+				if !errors.Is(err, paymentcontract.ErrGatewayResponseInvalid) {
+					t.Fatalf("unknown capture status: got %v", err)
+				}
+				return
+			}
+			if err != nil || result == nil || result.Status != tc.want || result.ProviderRef != "ORDER-1" ||
+				result.Currency != "USD" || !result.Amount.Decimal.Equal(decimal.New(1234, -2)) {
+				t.Fatalf("capture = %+v, err = %v; want %q with original payment facts", result, err, tc.want)
+			}
+		})
+	}
+}

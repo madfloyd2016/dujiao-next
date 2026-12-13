@@ -128,6 +128,54 @@ func TestCaptureOrderAlreadyCapturedFallsBackToGetOrder(t *testing.T) {
 	}
 }
 
+func TestCaptureOrderMinimalResponse(t *testing.T) {
+	const minimal = `{"id":"ORDER-1","status":"COMPLETED"}`
+	const other = `{"id":"ORDER-2","status":"COMPLETED"}`
+	const missingStatus = `{"id":"ORDER-1","status":"COMPLETED","purchase_units":[{"payments":{"captures":[{"id":"CAP-1","amount":{"currency_code":"USD","value":"1.00"}}]}}]}`
+	for _, tc := range []struct {
+		name, post, get string
+		wantOK          bool
+	}{
+		{"minimal", minimal, capturedOrderBody, true},
+		{"still minimal", minimal, minimal, false},
+		{"missing capture status", minimal, missingStatus, false},
+		{"unrelated post", other, "", false},
+		{"unrelated lookup", minimal, other, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var posts, gets int
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/v1/oauth2/token":
+					_, _ = io.WriteString(w, `{"access_token":"test-token"}`)
+				case r.Method == http.MethodPost && r.URL.Path == "/v2/checkout/orders/ORDER-1/capture":
+					posts++
+					_, _ = io.WriteString(w, tc.post)
+				case r.Method == http.MethodGet && r.URL.Path == "/v2/checkout/orders/ORDER-1":
+					gets++
+					_, _ = io.WriteString(w, tc.get)
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+				}
+			}))
+			result, err := CaptureOrder(t.Context(), newCaptureTestConfig(server.URL), "ORDER-1")
+			server.Close()
+			if posts != 1 || (tc.get == "" && gets != 0) || (tc.get != "" && gets != 1) {
+				t.Fatalf("got %d POST and %d GET order requests", posts, gets)
+			}
+			if !tc.wantOK {
+				if !errors.Is(err, ErrResponseInvalid) || result != nil {
+					t.Fatalf("expected invalid capture response, got result=%+v, err=%v", result, err)
+				}
+				return
+			}
+			if err != nil || result == nil || result.Status != "COMPLETED" || result.CaptureID != "CAP-1" || result.Amount != "1.00" || result.Currency != "USD" {
+				t.Fatalf("capture=%+v, err=%v", result, err)
+			}
+		})
+	}
+}
+
 // 其它 capture 失败（如买家尚未批准）仍然报错，且错误里要带上 PayPal 返回的 issue/description。
 func TestCaptureOrderErrorIncludesPayPalDetail(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

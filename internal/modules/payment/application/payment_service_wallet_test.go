@@ -1878,3 +1878,46 @@ func TestManualConfirmWalletRechargeValidatesPaymentAndRecordsProviderRef(t *tes
 		})
 	}
 }
+
+// 事务外读取的是中间状态，事务中必须读取已经完成入账的最新支付记录。
+type beforeSettlementStore struct {
+	paymentcontract.Store
+	before paymentdomain.Payment
+}
+
+func (s beforeSettlementStore) GetByID(id uint) (*paymentdomain.Payment, error) {
+	return &s.before, nil
+}
+
+func TestOrderCallbackKeepsLockedSettlement(t *testing.T) {
+	svc, db := setupPaymentServiceWalletTest(t)
+	channel := createUnderpaidChannel(t, db, svc, "Order Settlement", constants.PaymentChannelTypeWechat)
+	order := createUnderpaidOrder(t, db, "ORDER-SETTLEMENT", 0, 15)
+	created, err := svc.CreatePayment(CreatePaymentInput{OrderID: order.ID, ChannelID: channel.ID, Context: t.Context()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := *created.Payment
+	input := PaymentCallbackInput{
+		PaymentID: before.ID, OrderNo: order.OrderNo, ChannelID: channel.ID,
+		Status: constants.PaymentStatusSuccess, Amount: before.Amount, Currency: "CNY",
+		ProviderRef: "settled-reference", Payload: jsonmap.JSON{"stage": "settled"},
+	}
+	if _, err := svc.HandleCallback(input); err != nil {
+		t.Fatal(err)
+	}
+
+	store := svc.paymentRepo
+	svc.paymentRepo = beforeSettlementStore{Store: store, before: before}
+	input.Status = before.Status
+	input.Payload = jsonmap.JSON{"stage": "pending"}
+	updated, err := svc.HandleCallback(input)
+	if err != nil || updated == nil || updated.Status != constants.PaymentStatusSuccess {
+		t.Fatalf("late status update: payment=%+v err=%v", updated, err)
+	}
+	stored, err := store.GetByID(before.ID)
+	if err != nil || stored == nil || stored.Status != constants.PaymentStatusSuccess || stored.PaidAt == nil ||
+		stored.ProviderPayload["stage"] != "settled" || stored.ExceptionCode != "" {
+		t.Fatalf("settlement overwritten: payment=%+v err=%v", stored, err)
+	}
+}

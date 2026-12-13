@@ -24,6 +24,7 @@ var (
 	ErrRequestFailed       = errors.New("paypal request failed")
 	ErrResponseInvalid     = errors.New("paypal response invalid")
 	ErrWebhookVerifyFailed = errors.New("paypal webhook verify failed")
+	errIncompleteCapture   = fmt.Errorf("%w: missing capture details", ErrResponseInvalid)
 )
 
 const (
@@ -252,7 +253,12 @@ func CaptureOrder(ctx context.Context, cfg *Config, orderID string) (*CaptureRes
 		}
 		return nil, fmt.Errorf("%w: capture status %d%s", ErrResponseInvalid, statusCode, paypalErrorDetail(respBody))
 	}
-	return parseCaptureResponse(respBody, orderID)
+	result, err := parseCaptureResponse(respBody, orderID)
+	if errors.Is(err, errIncompleteCapture) {
+		// PayPal 仍可能仅返回精简订单。只读回查一次，不能重复扣款。
+		return fetchCapturedOrder(ctx, cfg, token, orderID)
+	}
+	return result, err
 }
 
 // fetchCapturedOrder 读取已捕获订单的当前状态，并按 capture 响应同样的结构解析。
@@ -308,14 +314,19 @@ func parseCaptureResponse(respBody []byte, orderID string) (*CaptureResult, erro
 
 	result := &CaptureResult{Raw: raw}
 	result.OrderID = strings.TrimSpace(readString(raw, "id"))
+	if result.OrderID != orderID {
+		return nil, fmt.Errorf("%w: capture order id mismatch", ErrResponseInvalid)
+	}
 	result.Status = strings.TrimSpace(readString(raw, "status"))
 
+	var captureStatus string
 	captures := readArray(raw, "purchase_units", "0", "payments", "captures")
 	if len(captures) > 0 {
 		if captureMap, ok := captures[0].(map[string]interface{}); ok {
 			result.CaptureID = strings.TrimSpace(readString(captureMap, "id"))
-			if status := strings.TrimSpace(readString(captureMap, "status")); status != "" {
-				result.Status = status
+			captureStatus = strings.TrimSpace(readString(captureMap, "status"))
+			if captureStatus != "" {
+				result.Status = captureStatus
 			}
 			result.Amount = strings.TrimSpace(readString(captureMap, "amount", "value"))
 			result.Currency = strings.TrimSpace(readString(captureMap, "amount", "currency_code"))
@@ -327,8 +338,10 @@ func parseCaptureResponse(respBody []byte, orderID string) (*CaptureResult, erro
 		}
 	}
 
-	if result.OrderID == "" {
-		result.OrderID = orderID
+	// 订单层的 COMPLETED 本身不能证明已收到指定金额的款项。
+	if strings.EqualFold(result.Status, paypalResourceStatusCompleted) &&
+		(captureStatus == "" || result.CaptureID == "" || result.Amount == "" || result.Currency == "") {
+		return nil, errIncompleteCapture
 	}
 	if result.Status == "" {
 		return nil, fmt.Errorf("%w: missing capture status", ErrResponseInvalid)
@@ -679,6 +692,9 @@ func doJSONRequest(ctx context.Context, cfg *Config, method, endpoint, token str
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	if method == http.MethodPost && strings.HasSuffix(endpoint, "/capture") {
+		req.Header.Set("Prefer", "return=representation")
+	}
 	if strings.TrimSpace(token) != "" {
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(token))
 	}

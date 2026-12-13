@@ -109,21 +109,7 @@ func (s *PaymentService) HandleCallback(input PaymentCallbackInput) (*paymentdom
 		return nil, err
 	}
 
-	// 幂等处理：已成功的不再回退状态。
-	// 人工确认需要继续进入事务，由 applyPaymentUpdate 在锁内判断订单是否仍需恢复。
-	if payment.Status == constants.PaymentStatusSuccess && !input.manualConfirm {
-		log.Infow("payment_callback_idempotent_success",
-			"current_status", payment.Status,
-		)
-		return s.updateCallbackMeta(payment, constants.PaymentStatusSuccess, input)
-	}
-	if payment.Status == status && !input.manualConfirm {
-		log.Infow("payment_callback_idempotent_same_status",
-			"current_status", payment.Status,
-		)
-		return s.updateCallbackMeta(payment, status, input)
-	}
-
+	// 重复通知也必须在事务内重新读锁定的支付记录。旧快照不能覆盖已成功的支付。
 	previousStatus := payment.Status
 	now := time.Now()
 	updated, processedOrder, orderPaid, err := s.applyPaymentUpdate(payment, order, status, input, now)
@@ -218,12 +204,9 @@ func adoptVerifiedLegacyDujiaoPayCurrency(payment *paymentdomain.Payment, status
 	return true
 }
 
-func (s *PaymentService) updateCallbackMeta(payment *paymentdomain.Payment, status string, input PaymentCallbackInput) (*paymentdomain.Payment, error) {
-	return updateCallbackMetaWithRepo(s.paymentRepo, payment, status, input)
-}
-
-func updateCallbackMetaWithRepo(repo paymentcontract.Store, payment *paymentdomain.Payment, status string, input PaymentCallbackInput) (*paymentdomain.Payment, error) {
-	updated := adoptVerifiedLegacyDujiaoPayCurrency(payment, status, input)
+// updateCallbackMeta 只合并元数据，支付状态由事务内的状态转换负责。
+func updateCallbackMeta(payment *paymentdomain.Payment, input PaymentCallbackInput) bool {
+	updated := false
 	if input.ProviderRef != "" && payment.ProviderRef == "" {
 		payment.ProviderRef = input.ProviderRef
 		updated = true
@@ -232,15 +215,15 @@ func updateCallbackMetaWithRepo(repo paymentcontract.Store, payment *paymentdoma
 		payment.ProviderPayload = mergeProviderPayload(payment.ProviderPayload, input.Payload)
 		updated = true
 	}
-	if status != "" && payment.Status != status {
-		payment.Status = status
-		updated = true
-	}
 	if payment.Status == constants.PaymentStatusSuccess && payment.PaidAt == nil && input.PaidAt != nil {
 		payment.PaidAt = input.PaidAt
 		updated = true
 	}
-	if updated {
+	return updated
+}
+
+func updateCallbackMetaWithRepo(repo paymentcontract.Store, payment *paymentdomain.Payment, input PaymentCallbackInput) (*paymentdomain.Payment, error) {
+	if updateCallbackMeta(payment, input) {
 		now := time.Now()
 		payment.CallbackAt = &now
 		payment.UpdatedAt = now
@@ -302,13 +285,24 @@ func (s *PaymentService) applyPaymentUpdate(payment *paymentdomain.Payment, orde
 			}
 		}
 
-		if lockedPayment.Status == constants.PaymentStatusSuccess && !manualRecover {
-			_, err := updateCallbackMetaWithRepo(paymentRepo, lockedPayment, constants.PaymentStatusSuccess, input)
-			return err
-		}
-		if lockedPayment.Status == status && !manualRecover {
-			_, err := updateCallbackMetaWithRepo(paymentRepo, lockedPayment, status, input)
-			return err
+		if !manualRecover {
+			if lockedPayment.Status == status {
+				_, err := updateCallbackMetaWithRepo(paymentRepo, lockedPayment, input)
+				return err
+			}
+			// 迟到的中间状态不能覆盖成功凭据，也不能重新打开已终止的支付。
+			switch lockedPayment.Status {
+			case constants.PaymentStatusSuccess:
+				return nil
+			case constants.PaymentStatusFailed, constants.PaymentStatusExpired:
+				if status != constants.PaymentStatusSuccess {
+					return nil
+				}
+			case constants.PaymentStatusPending:
+				if status == constants.PaymentStatusInitiated {
+					return nil
+				}
+			}
 		}
 
 		orderOpen := lockedOrder.Status == constants.OrderStatusPendingPayment && lockedOrder.PaidAt == nil

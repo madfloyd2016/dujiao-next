@@ -20,6 +20,7 @@ func (s *OrderService) cancelOrderWithChildren(order *orderdomain.Order, rollbac
 		return ErrOrderNotFound
 	}
 	now := time.Now()
+	var canceled *orderdomain.Order
 	err := s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
 		orderStore := tx.Orders()
 		productRepo := tx.Products()
@@ -33,7 +34,7 @@ func (s *OrderService) cancelOrderWithChildren(order *orderdomain.Order, rollbac
 			return ErrOrderNotFound
 		}
 		// 只有未支付订单可以取消：已支付订单取消会退回钱包、释放已消耗库存，必须走退款流程
-		if locked.Status != order.Status || locked.Status != constants.OrderStatusPendingPayment {
+		if locked.Status != order.Status || locked.Status != constants.OrderStatusPendingPayment || locked.PaidAt != nil || locked.ParentID != nil {
 			return ErrOrderCancelNotAllowed
 		}
 		updates := map[string]interface{}{
@@ -97,11 +98,11 @@ func (s *OrderService) cancelOrderWithChildren(order *orderdomain.Order, rollbac
 				}
 			}
 		}
-		if s.walletService != nil {
-			if _, err := ReleaseWalletBalance(s.walletService, tx, order, constants.WalletTxnTypeOrderRefund, "订单取消退回余额"); err != nil {
-				return err
-			}
+		// 混合支付可能在读取订单后才扣款，必须按锁定行上的实际占款退回余额。
+		if _, err := ReleaseWalletBalance(s.walletService, tx, locked, constants.WalletTxnTypeOrderRefund, "订单取消退回余额"); err != nil {
+			return err
 		}
+		canceled = locked
 		orderIDs := []uint{order.ID}
 		for _, child := range order.Children {
 			if child.ID > 0 {
@@ -116,6 +117,8 @@ func (s *OrderService) cancelOrderWithChildren(order *orderdomain.Order, rollbac
 	if err != nil {
 		return err
 	}
+	order.WalletPaidAmount = canceled.WalletPaidAmount
+	order.OnlinePaidAmount = canceled.OnlinePaidAmount
 	order.Status = constants.OrderStatusCanceled
 	order.CanceledAt = &now
 	order.UpdatedAt = now
@@ -180,25 +183,26 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 	if target == constants.OrderStatusPaid {
 		return nil, ErrOrderStatusInvalid
 	}
-	isParent := order.ParentID == nil && len(order.Children) > 0
-	if isParent {
+	// 管理员取消单笔订单与父订单走相同事务，复核支付状态并退回余额和优惠券。
+	if target == constants.OrderStatusCanceled {
+		if order.ParentID != nil || order.Status != constants.OrderStatusPendingPayment {
+			return nil, ErrOrderStatusInvalid
+		}
+		if err := s.cancelOrderWithChildren(order, true); err != nil {
+			return nil, ErrOrderUpdateFailed
+		}
+		if s.affiliateSvc != nil {
+			if err := s.affiliateSvc.HandleOrderCanceled(order.ID, "order_canceled_by_admin"); err != nil {
+				logger.Warnw("affiliate_handle_order_canceled_failed",
+					"order_id", order.ID,
+					"error", err,
+				)
+			}
+		}
+		return order, nil
+	}
+	if order.ParentID == nil && len(order.Children) > 0 {
 		switch target {
-		case constants.OrderStatusCanceled:
-			if order.Status != constants.OrderStatusPendingPayment {
-				return nil, ErrOrderStatusInvalid
-			}
-			if err := s.cancelOrderWithChildren(order, true); err != nil {
-				return nil, ErrOrderUpdateFailed
-			}
-			if s.affiliateSvc != nil {
-				if err := s.affiliateSvc.HandleOrderCanceled(order.ID, "order_canceled_by_admin"); err != nil {
-					logger.Warnw("affiliate_handle_order_canceled_failed",
-						"order_id", order.ID,
-						"error", err,
-					)
-				}
-			}
-			return order, nil
 		case constants.OrderStatusCompleted:
 			if !canCompleteParentOrder(order) {
 				return nil, ErrOrderStatusInvalid
@@ -283,45 +287,12 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 	if !IsTransitionAllowed(order.Status, target) {
 		return nil, ErrOrderStatusInvalid
 	}
-	// 子订单不能单独取消：父订单的钱包扣款与优惠券不会随之回滚，
-	// 且父订单后续支付会把已取消的子订单重新置为已支付。取消须针对父订单。
-	if target == constants.OrderStatusCanceled && order.ParentID != nil {
-		return nil, ErrOrderStatusInvalid
-	}
-
 	now := time.Now()
-	updates := map[string]interface{}{
-		"updated_at": now,
-	}
-	if target == constants.OrderStatusCanceled {
-		updates["canceled_at"] = now
-	}
-
-	if target == constants.OrderStatusCanceled {
-		err = s.orderStore.WithinTransaction(func(tx ordercontract.Transaction) error {
-			return s.cancelSingleOrderInTx(tx, order, target, updates)
-		})
-	} else {
-		err = s.orderStore.UpdateStatus(order.ID, target, updates)
-	}
-	if err != nil {
+	if err := s.orderStore.UpdateStatus(order.ID, target, map[string]interface{}{"updated_at": now}); err != nil {
 		return nil, ErrOrderUpdateFailed
-	}
-	if target == constants.OrderStatusCanceled && s.affiliateSvc != nil {
-		if err := s.affiliateSvc.HandleOrderCanceled(order.ID, "order_canceled_by_admin"); err != nil {
-			logger.Warnw("affiliate_handle_order_canceled_failed",
-				"order_id", order.ID,
-				"error", err,
-			)
-		}
 	}
 	order.Status = target
 	order.UpdatedAt = now
-	if v, ok := updates["canceled_at"]; ok {
-		if t, ok := v.(time.Time); ok {
-			order.CanceledAt = &t
-		}
-	}
 	if order.ParentID != nil {
 		parentStatus, syncErr := SyncParentStatus(s.orderStore, *order.ParentID, now)
 		if syncErr != nil {
@@ -347,7 +318,7 @@ func (s *OrderService) UpdateOrderStatus(orderID uint, targetStatus string) (*or
 				}
 			}
 		}
-	} else if s.queueClient != nil && target != constants.OrderStatusCanceled {
+	} else if s.queueClient != nil {
 		if _, err := EnqueueStatusEmailTaskIfEligible(s.orderStore, s.queueClient, s.settingService, s.defaultEmailConfig, order.ID, target); err != nil {
 			logger.Warnw("order_enqueue_status_email_failed",
 				"order_id", order.ID,
@@ -379,42 +350,6 @@ func (s *OrderService) completeParentOrderInTx(tx ordercontract.Transaction, ord
 		}
 		if err := orderStore.UpdateStatus(child.ID, constants.OrderStatusCompleted, updates); err != nil {
 			return ErrOrderUpdateFailed
-		}
-	}
-	return nil
-}
-
-func (s *OrderService) cancelSingleOrderInTx(tx ordercontract.Transaction, order *orderdomain.Order, target string, updates map[string]interface{}) error {
-	if order == nil {
-		return ErrOrderNotFound
-	}
-	orderStore := tx.Orders()
-	productRepo := tx.Products()
-	productSKURepo := tx.ProductSKUs()
-	if err := orderStore.UpdateStatus(order.ID, target, updates); err != nil {
-		return ErrOrderUpdateFailed
-	}
-	secretRepo := tx.CardSecrets()
-	if _, err := secretRepo.ReleaseByOrder(order.ID); err != nil {
-		return err
-	}
-	if err := releaseManualStockByItems(productRepo, productSKURepo, order.Items); err != nil {
-		return err
-	}
-	if s.walletService != nil {
-		if _, err := ReleaseWalletBalance(s.walletService, tx, order, constants.WalletTxnTypeOrderRefund, "订单取消退回余额"); err != nil {
-			return err
-		}
-	}
-	if target == constants.OrderStatusCanceled {
-		expiredAt := time.Now()
-		if v, ok := updates["canceled_at"]; ok {
-			if t, ok := v.(time.Time); ok {
-				expiredAt = t
-			}
-		}
-		if _, err := tx.ExpirePendingPaymentsByOrderIDs([]uint{order.ID}, expiredAt); err != nil {
-			return err
 		}
 	}
 	return nil
