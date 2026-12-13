@@ -88,10 +88,11 @@ func (f *tokenFixture) router(maxRequests int) *gin.Engine {
 	for _, path := range []string{
 		"/products", "/products/export-secrets", "/orders/:id", "/authz/roles",
 		"/settings", "/api-credentials", "/channel-clients", "/2fa/status",
+		"/card-secrets", "/card-secrets/stats",
 	} {
 		r.GET("/api/v1/admin"+path, pass)
 	}
-	for _, path := range []string{"/orders/:id/refund-to-wallet", "/orders/:id/manual-refund", "/orders/:id/manual-confirm-payment", "/users/:id/wallet/adjust", "/system/update/start", "/2fa/disable"} {
+	for _, path := range []string{"/orders/:id/refund-to-wallet", "/orders/:id/manual-refund", "/orders/:id/manual-confirm-payment", "/users/:id/wallet/adjust", "/system/update/start", "/2fa/disable", "/card-secrets/export"} {
 		r.POST("/api/v1/admin"+path, pass)
 	}
 	r.PUT("/api/v1/admin/password", pass)
@@ -199,7 +200,9 @@ func TestAPITokenCannotAccessSensitiveOrUnlistedRoutes(t *testing.T) {
 	f := setupTokenMiddleware(t)
 	_, secret := f.mint(t)
 	r := f.router(100)
+	require.Contains(t, tokenRequest(r, "GET", "/api/v1/admin/card-secrets/stats", secret).Body.String(), `"reached":true`)
 	for _, endpoint := range []string{
+		"GET /api/v1/admin/card-secrets", "POST /api/v1/admin/card-secrets/export",
 		"GET /api/v1/admin/authz/roles", "GET /api/v1/admin/settings",
 		"GET /api/v1/admin/api-credentials", "GET /api/v1/admin/channel-clients",
 		"GET /api/v1/admin/2fa/status", "POST /api/v1/admin/2fa/disable",
@@ -286,6 +289,11 @@ func TestAPITokenManagementRequiresInteractivePermissions(t *testing.T) {
 		return rec
 	}
 	rec := create(path)
+	require.Contains(t, rec.Body.String(), `"status_code":403`)
+	require.NotContains(t, rec.Body.String(), `"secret"`)
+	manager.IsSuper = true
+	require.NoError(t, f.admins.Update(manager))
+	rec = create(path)
 	require.Contains(t, rec.Body.String(), `"status_code":0`)
 	require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	var created struct {
@@ -330,15 +338,18 @@ func TestAPITokenManagementRequiresInteractivePermissions(t *testing.T) {
 	rec = create(fmt.Sprintf("/api/v1/admin/authz/admins/%d/api-tokens", super.ID))
 	require.Contains(t, rec.Body.String(), `"status_code":400`)
 	require.NotContains(t, rec.Body.String(), `"secret"`)
-	// Removing management privileges blocks issuance through an existing JWT.
-	require.NoError(t, f.authz.SetAdminRoles(manager.ID, []string{"readonly_auditor"}))
+	// Removing super privileges blocks issuance even with system_admin and an existing JWT.
+	manager.IsSuper = false
+	require.NoError(t, f.admins.Update(manager))
+
 	rec = tokenRequest(r, "POST", rotatePath, signed)
 	require.Contains(t, rec.Body.String(), `"status_code":403`)
 	require.NotContains(t, rec.Body.String(), `"secret"`)
 	rec = create(path)
 	require.Contains(t, rec.Body.String(), `"status_code":403`)
 	require.NotContains(t, rec.Body.String(), `"secret"`)
-	require.NoError(t, f.authz.SetAdminRoles(manager.ID, []string{"system_admin"}))
+	manager.IsSuper = true
+	require.NoError(t, f.admins.Update(manager))
 	rec = tokenRequest(r, "DELETE", fmt.Sprintf("%s/%d", path, created.Data.Token.ID), signed)
 	require.Contains(t, rec.Body.String(), `"status_code":0`)
 	require.Equal(t, http.StatusUnauthorized, tokenRequest(r, "GET", "/api/v1/admin/products", created.Data.Secret).Code)

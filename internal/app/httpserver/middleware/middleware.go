@@ -314,6 +314,10 @@ func AdminRBACMiddleware(authzService *authz.Service) gin.HandlerFunc {
 				"resource", authz.NormalizeObject(resource),
 			)
 			msg := i18n.T(i18n.ResolveLocale(c), "error.forbidden")
+			if c.GetUint("admin_api_token_id") != 0 && authz.SuperAdminOnly(resource) {
+				response.ErrorWithHTTPStatus(c, http.StatusForbidden, response.CodeForbidden, msg)
+				return
+			}
 			response.Forbidden(c, msg)
 			c.Abort()
 			return

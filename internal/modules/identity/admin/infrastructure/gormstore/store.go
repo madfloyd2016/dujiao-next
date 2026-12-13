@@ -71,6 +71,20 @@ func (r *Store) Create(admin *admindomain.Admin) error {
 	return r.db.Create(admin).Error
 }
 
+// RecordLogin writes only the timestamp if the authenticated account is still current.
+func (r *Store) RecordLogin(id uint, tokenVersion uint64, at time.Time) error {
+	result := r.db.Model(&admindomain.Admin{}).
+		Where("id = ? AND token_version = ? AND deleted_at IS NULL", id, tokenVersion).
+		UpdateColumn("last_login_at", at)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 // Update 更新管理员
 func (r *Store) Update(admin *admindomain.Admin) error {
 	return r.db.Save(admin).Error

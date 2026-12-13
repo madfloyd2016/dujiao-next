@@ -43,6 +43,11 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/products", Action: "*"},
 				{Object: "/admin/products/:id", Action: "*"},
 				{Object: "/admin/products/:id/wholesale-prices", Action: "PATCH"},
+				{Object: "/admin/products/batch-status", Action: "POST"},
+				{Object: "/admin/products/batch-category", Action: "POST"},
+				{Object: "/admin/products/batch-stock-display", Action: "POST"},
+				{Object: "/admin/products/batch-purchase-type", Action: "POST"},
+				{Object: "/admin/products/batch-delete", Action: "POST"},
 				{Object: "/admin/categories", Action: "*"},
 				{Object: "/admin/categories/:id", Action: "*"},
 				{Object: "/admin/categories/:id/active", Action: "PATCH"},
@@ -122,7 +127,7 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/users/:id/member-level", Action: "PUT"},
 				{Object: "/admin/users/:id/oauth/telegram", Action: "DELETE"},
 				{Object: "/admin/users/:id/oauth/google", Action: "DELETE"},
-				{Object: "/admin/users/:id/2fa", Action: "DELETE"}, // 客服协助用户重置丢失 TOTP+恢复码 的 2FA
+				{Object: "/admin/users/:id/2fa", Action: "DELETE"}, // 仅交互式超管可重置用户 2FA
 				{Object: "/admin/user-login-logs", Action: "GET"},
 				{Object: "/admin/wallet/recharges", Action: "GET"},
 				{Object: "/admin/wallet/recharges/:id", Action: "GET"},
@@ -148,6 +153,7 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/product-mappings/:id/status", Action: "PUT"},
 				{Object: "/admin/product-mappings/import", Action: "POST"},
 				{Object: "/admin/product-mappings/batch-import", Action: "POST"},
+				{Object: "/admin/product-mappings/batch-import-by-category", Action: "POST"},
 				{Object: "/admin/product-mappings/batch-sync", Action: "POST"},
 				{Object: "/admin/product-mappings/batch-status", Action: "POST"},
 				{Object: "/admin/product-mappings/batch-delete", Action: "POST"},
@@ -255,7 +261,7 @@ func BuiltinRoleSeeds() []RoleSeed {
 				{Object: "/admin/settings/affiliate", Action: "*"},
 				{Object: "/admin/settings/telegram-bot", Action: "*"},
 				{Object: "/admin/settings/telegram-bot/runtime-status", Action: "GET"},
-				// 权限管理（仅 system_admin 可操作）
+				// 权限管理目录（除 /authz/me 外，由 SuperAdminOnly 保留给交互式超管）
 				{Object: "/admin/authz/me", Action: "GET"},
 				{Object: "/admin/authz/roles", Action: "*"},
 				{Object: "/admin/authz/roles/:role", Action: "*"},
@@ -370,6 +376,10 @@ func (s *Service) BootstrapBuiltinRoles() error {
 				return fmt.Errorf("builtin policy action is required")
 			}
 			object := NormalizeObject(policy.Object)
+			// Preserve the route catalog without delegating reserved permissions.
+			if SuperAdminOnly(object) {
+				continue
+			}
 			desiredPolicies[object+"|"+action] = struct{}{}
 			added, err := s.enforcer.AddPolicy(role, object, action)
 			if err != nil {

@@ -256,3 +256,82 @@ func TestImmutableBuiltinRoleRejectsPolicyMutationAndDeletion(t *testing.T) {
 		t.Fatal("rejected policy revoke must preserve builtin policy")
 	}
 }
+
+func TestBuiltinRoleBoundaries(t *testing.T) {
+	svc := setupAuthzServiceTest(t)
+	// Simulate policies left by the previous builtin role matrix on upgrade.
+	if _, err := svc.enforcer.AddPolicy("role:operations", "/admin/card-secrets/export", "POST"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.BootstrapBuiltinRoles(); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"operations", "support", "system_admin", "finance"} {
+		policies, err := svc.GetRolePolicies(role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range policies {
+			if SuperAdminOnly(p.Object) {
+				t.Errorf("reserved policy persisted on %s: %v", role, p)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		role, method, object string
+		want                 bool
+	}{
+		{"operations", "GET", "/admin/card-secrets/stats", true},
+		{"operations", "GET", "/admin/card-secrets", false},
+		{"operations", "POST", "/admin/card-secrets/export", false},
+		{"operations", "POST", "/admin/products/batch-category", true},
+		{"operations", "POST", "/admin/products/batch-unknown", false},
+		{"integration", "POST", "/admin/product-mappings/batch-import-by-category", true},
+		{"support", "GET", "/admin/payments/:id", true},
+		{"support", "GET", "/admin/payments/42", true},
+		{"support", "GET", "/admin/payments/export", false},
+		{"support", "DELETE", "/admin/users/42/2fa", false},
+		{"finance", "GET", "/admin/payments/export", true},
+		{"finance", "POST", "/admin/gift-cards/export", false},
+		{"system_admin", "GET", "/admin/authz/me", true},
+		{"system_admin", "GET", "/admin/settings", true},
+		{"system_admin", "POST", "/admin/authz/policies", false},
+		{"system_admin", "PUT", "/admin/authz/admins/:id/roles", false},
+		{"system_admin", "POST", "/admin/system/update/start", false},
+	} {
+		got, err := svc.Enforce("role:"+tc.role, "/api/v1"+tc.object, tc.method)
+		if err != nil || got != tc.want {
+			t.Errorf("%s %s %s: got %v, err=%v, want %v", tc.role, tc.method, tc.object, got, err, tc.want)
+		}
+	}
+}
+
+func TestReservedOperationsOverridePersistedGrants(t *testing.T) {
+	svc := setupAuthzServiceTest(t)
+	if err := svc.GrantRolePolicy("legacy", "/admin/*", "*"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetAdminRoles(42, []string{"legacy"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, object := range []string{"/admin/authz/policies", "/admin/card-secrets/export", "/admin/gift-cards/generate", "/admin/users/:id/2fa", "/admin/system/restart"} {
+		if err := svc.GrantRolePolicy("legacy", object, "*"); err == nil {
+			t.Errorf("reserved grant accepted: %s", object)
+		}
+		if _, err := svc.enforcer.AddPolicy(SubjectForAdmin(42), object, "*"); err != nil {
+			t.Fatal(err)
+		}
+		if allowed, err := svc.EnforceAdmin(42, "/api/v1"+object, "POST"); err != nil || allowed {
+			t.Errorf("reserved grant %s allowed=%v err=%v", object, allowed, err)
+		}
+	}
+	policies, err := svc.GetAdminPolicies(42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range policies {
+		if SuperAdminOnly(p.Object) {
+			t.Errorf("reserved policy shown as effective: %+v", p)
+		}
+	}
+}

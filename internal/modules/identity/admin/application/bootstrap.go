@@ -13,29 +13,19 @@ import (
 
 const defaultBootstrapUsername = "admin"
 
-// InitDefaultAdmin creates the first administrator or repairs the configured
-// bootstrap administrator's super-admin flag when administrators already exist.
+// InitDefaultAdmin creates the first administrator only on an empty installation.
+// A configured name must never grant permissions to an existing account.
 // When no password is configured a random one is generated and returned so the
 // caller can show it once; it is never written to the log.
 func InitDefaultAdmin(store admincontract.Store, username, password string) (generatedPassword string, err error) {
-	bootstrapUsername := normalizeBootstrapUsername(username)
 	count, err := store.Count()
 	if err != nil {
 		return "", err
 	}
 	if count > 0 {
-		admin, err := store.GetByUsername(bootstrapUsername)
-		if err != nil || admin == nil || admin.IsSuper {
-			return "", err
-		}
-		admin.IsSuper = true
-		if err := store.Update(admin); err != nil {
-			logger.Warnw("ensure_default_admin_super_failed", "error", err)
-			return "", err
-		}
 		return "", nil
 	}
-
+	bootstrapUsername := normalizeBootstrapUsername(username)
 	if password == "" {
 		generatedPassword = rand.Text()
 		password = generatedPassword

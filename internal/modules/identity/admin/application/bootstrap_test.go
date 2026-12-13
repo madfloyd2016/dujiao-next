@@ -66,6 +66,7 @@ func (s *bootstrapStoreStub) Update(admin *admindomain.Admin) error {
 	return nil
 }
 
+func (s *bootstrapStoreStub) RecordLogin(uint, uint64, time.Time) error               { return nil }
 func (s *bootstrapStoreStub) Delete(uint) error                                       { return nil }
 func (s *bootstrapStoreStub) UpdateTOTPPending(uint, string, time.Time) error         { return nil }
 func (s *bootstrapStoreStub) UpdateTOTPEnabled(uint, string, time.Time, string) error { return nil }
@@ -87,21 +88,21 @@ func TestInitDefaultAdminMarksBootstrapAdminAsSuper(t *testing.T) {
 	}
 }
 
-func TestInitDefaultAdminRepairsExistingBootstrapAdminSuperFlag(t *testing.T) {
+func TestInitDefaultAdminPreservesExistingBootstrapAccount(t *testing.T) {
 	store := newBootstrapStoreStub()
 	admin := &admindomain.Admin{Username: "root-admin", PasswordHash: "hashed-password"}
 	if err := store.Create(admin); err != nil {
 		t.Fatalf("create bootstrap admin failed: %v", err)
 	}
 	if _, err := InitDefaultAdmin(store, "root-admin", "ignored"); err != nil {
-		t.Fatalf("repair bootstrap admin failed: %v", err)
+		t.Fatalf("reinitialize bootstrap admin failed: %v", err)
 	}
 	refreshed, err := store.GetByID(admin.ID)
 	if err != nil {
 		t.Fatalf("reload bootstrap admin failed: %v", err)
 	}
-	if refreshed == nil || !refreshed.IsSuper {
-		t.Fatalf("existing bootstrap admin should be repaired to super: %#v", refreshed)
+	if refreshed == nil || refreshed.IsSuper || refreshed.PasswordHash != admin.PasswordHash {
+		t.Fatalf("existing bootstrap account must not be changed: %#v", refreshed)
 	}
 }
 

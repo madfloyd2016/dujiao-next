@@ -13,10 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const (
-	userChallengeMaxFailures = 5
-)
-
 var (
 	ErrTOTPAlreadyEnabled  = errors.New("totp already enabled")
 	ErrTOTPNotEnabled      = errors.New("totp not enabled")
@@ -59,9 +55,8 @@ type UserChallengeClaims struct {
 
 // User2FAChallengeStore 管理挑战失败计数与撤销。
 type User2FAChallengeStore interface {
-	IsRevoked(ctx context.Context, jti string) bool
-	BumpFails(ctx context.Context, jti string) int64
-	Revoke(ctx context.Context, jti string)
+	Claim(ctx context.Context, jti string) (ticket string, err error)
+	Fail(ctx context.Context, jti, ticket string) (locked bool, err error)
 }
 
 // User2FATOTPService 是 2FA 绑定管理端口。
@@ -278,8 +273,21 @@ func (h *User2FAHandler) VerifyUser2FA(c *gin.Context) {
 		ginutil.RespondError(c, response.CodeUnauthorized, "error.totp_challenge_invalid", nil)
 		return
 	}
-	ctx := context.Background()
-	if h.challenges != nil && h.challenges.IsRevoked(ctx, claims.JTI) {
+	unavailable := func(err error) {
+		h.recordLogin(c, "", claims.UserID, constants.LoginLogStatusFailed, constants.LoginLogFailReasonInternalError, resolvedChallengeLoginSource(claims))
+		ginutil.RespondError(c, response.CodeInternal, "error.totp_challenge_unavailable", err)
+	}
+	if h.challenges == nil {
+		unavailable(errors.New("two-factor challenge store is missing"))
+		return
+	}
+	ctx := c.Request.Context()
+	ticket, err := h.challenges.Claim(ctx, claims.JTI)
+	if err != nil {
+		unavailable(err)
+		return
+	}
+	if ticket == "" {
 		h.recordLogin(c, "", claims.UserID, constants.LoginLogStatusFailed, constants.LoginLogFailReasonChallengeInvalid, resolvedChallengeLoginSource(claims))
 		ginutil.RespondError(c, response.CodeUnauthorized, "error.totp_challenge_invalid", nil)
 		return
@@ -288,9 +296,10 @@ func (h *User2FAHandler) VerifyUser2FA(c *gin.Context) {
 	verifyErr := h.verifyUserChallengeAttempt(claims.UserID, req.Code, req.RecoveryCode)
 	email, _ := h.auth.GetUserEmail(claims.UserID)
 	if verifyErr != nil {
-		failCnt := int64(0)
-		if h.challenges != nil {
-			failCnt = h.challenges.BumpFails(ctx, claims.JTI)
+		locked, err := h.challenges.Fail(ctx, claims.JTI, ticket)
+		if err != nil {
+			unavailable(err)
+			return
 		}
 		var failReason string
 		switch {
@@ -302,10 +311,7 @@ func (h *User2FAHandler) VerifyUser2FA(c *gin.Context) {
 			failReason = constants.LoginLogFailReasonInternalError
 		}
 		h.recordLogin(c, email, claims.UserID, constants.LoginLogStatusFailed, failReason, resolvedChallengeLoginSource(claims))
-		if failCnt >= userChallengeMaxFailures {
-			if h.challenges != nil {
-				h.challenges.Revoke(ctx, claims.JTI)
-			}
+		if locked {
 			ginutil.RespondError(c, response.CodeUnauthorized, "error.totp_too_many_attempts", nil)
 			return
 		}
@@ -318,9 +324,6 @@ func (h *User2FAHandler) VerifyUser2FA(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeUnauthorized, "error.totp_challenge_invalid", nil)
 		}
 		return
-	}
-	if h.challenges != nil {
-		h.challenges.Revoke(ctx, claims.JTI)
 	}
 	loginRes, err := h.auth.CompleteLoginAfter2FA(c.Request.Context(), claims.UserID, claims.RememberMe)
 	if err != nil {

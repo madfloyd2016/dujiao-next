@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 
 	"github.com/dujiao-next/internal/platform/http/response"
 	"github.com/gin-gonic/gin"
@@ -71,6 +74,57 @@ func TestUnbindAdminUserGoogle(t *testing.T) {
 			}
 			if unbinder.googleUserID != item.wantUserID {
 				t.Fatalf("UnbindGoogle userID = %d, want %d", unbinder.googleUserID, item.wantUserID)
+			}
+		})
+	}
+}
+
+type updateUserDirectoryStub struct {
+	UserDirectory
+	saved *userdomain.User
+}
+
+func (s *updateUserDirectoryStub) GetByID(id uint) (*userdomain.User, error) {
+	return &userdomain.User{ID: id, Email: "original@example.org"}, nil
+}
+
+func (s *updateUserDirectoryStub) GetByEmail(string) (*userdomain.User, error) { return nil, nil }
+func (s *updateUserDirectoryStub) NormalizeEmail(email string) (string, error) {
+	return strings.ToLower(email), nil
+}
+func (s *updateUserDirectoryStub) Update(user *userdomain.User) error { s.saved = user; return nil }
+
+func TestCustomerProfileEditingSeparatesCredentials(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name, body string
+		super      bool
+		want       int
+	}{
+		{"ordinary support edit", `{"admin_note":"reviewed","email":"ORIGINAL@example.org","email_verified":false,"password":""}`, false, response.CodeOK},
+		{"support password change", `{"password":"example-only","admin_note":"reviewed"}`, false, response.CodeForbidden},
+		{"support email change", `{"email":"replacement@example.org"}`, false, response.CodeForbidden},
+		{"support email verification", `{"email_verified":true,"admin_note":"reviewed"}`, false, response.CodeForbidden},
+		{"super email change", `{"email":"replacement@example.org"}`, true, response.CodeOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			directory := &updateUserDirectoryStub{}
+			handler := &AdminHandler{users: directory, emails: directory}
+			router := gin.New()
+			router.PUT("/users/:id", func(c *gin.Context) { c.Set("admin_is_super", tc.super) }, handler.UpdateAdminUser)
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPut, "/users/15", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(rec, req)
+			var result response.Response
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if result.StatusCode != tc.want || (directory.saved != nil) != (tc.want == response.CodeOK) {
+				t.Fatalf("status code %d, want %d, saved=%t", result.StatusCode, tc.want, directory.saved != nil)
+			}
+			if tc.super && (directory.saved.TokenVersion != 1 || directory.saved.TokenInvalidBefore == nil) {
+				t.Fatal("changing the email must revoke existing sessions")
 			}
 		})
 	}

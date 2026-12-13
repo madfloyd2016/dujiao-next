@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dujiao-next/internal/cache"
 	"github.com/dujiao-next/internal/constants"
 	externalidentitydomain "github.com/dujiao-next/internal/modules/identity/externalidentity/domain"
 	googleauthapp "github.com/dujiao-next/internal/modules/identity/googleauth/application"
@@ -580,11 +579,9 @@ func (s *Service) completeExternalLogin(user *userdomain.User, source string) (*
 	}
 	now := time.Now()
 	user.LastLoginAt = &now
-	user.UpdatedAt = now
-	if err := s.userRepo.Update(user); err != nil {
+	if err := s.userRepo.RecordLogin(user.ID, user.TokenVersion, now); err != nil {
 		return nil, err
 	}
-	_ = cache.SetUserAuthState(context.Background(), cache.BuildUserAuthState(user))
 	return &UserLoginResult{
 		User:      user,
 		Token:     token,

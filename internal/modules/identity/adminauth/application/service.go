@@ -165,10 +165,9 @@ func (s *Service) Login(username, password string) (*LoginResult, error) {
 	}
 	now := time.Now()
 	admin.LastLoginAt = &now
-	if err := s.adminRepo.Update(admin); err != nil {
+	if err := s.adminRepo.RecordLogin(admin.ID, admin.TokenVersion, now); err != nil {
 		return nil, err
 	}
-	_ = cache.SetAdminAuthState(context.Background(), cache.BuildAdminAuthState(admin))
 	return &LoginResult{
 		RequiresTOTP: false,
 		Admin:        admin,
@@ -235,10 +234,9 @@ func (s *Service) CompleteLoginAfter2FA(adminID uint) (*LoginResult, error) {
 	}
 	now := time.Now()
 	admin.LastLoginAt = &now
-	if err := s.adminRepo.Update(admin); err != nil {
+	if err := s.adminRepo.RecordLogin(admin.ID, admin.TokenVersion, now); err != nil {
 		return nil, err
 	}
-	_ = cache.SetAdminAuthState(context.Background(), cache.BuildAdminAuthState(admin))
 	return &LoginResult{RequiresTOTP: false, Admin: admin, Token: token, ExpiresAt: expiresAt}, nil
 }
 
@@ -270,13 +268,9 @@ func (s *Service) ChangePassword(adminID uint, oldPassword, newPassword string) 
 		return err
 	}
 
-	admin.PasswordHash = hashedPassword
-	now := time.Now()
-	admin.TokenVersion++
-	admin.TokenInvalidBefore = &now
-	if err := s.adminRepo.Update(admin); err != nil {
+	if err := s.adminRepo.UpdatePassword(admin.ID, hashedPassword); err != nil {
 		return err
 	}
-	_ = cache.SetAdminAuthState(context.Background(), cache.BuildAdminAuthState(admin))
+	_ = cache.DelAdminAuthState(context.Background(), admin.ID)
 	return nil
 }

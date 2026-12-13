@@ -2,7 +2,9 @@ package adminauthwiring
 
 import (
 	"github.com/dujiao-next/internal/app/container"
+	"github.com/dujiao-next/internal/bootstrap/totpchallenge"
 	captchahttp "github.com/dujiao-next/internal/modules/captcha/transport/http"
+	"github.com/dujiao-next/internal/modules/identity/adminauth/challenge"
 	adminauthtransport "github.com/dujiao-next/internal/modules/identity/adminauth/transport/http"
 )
 
@@ -23,7 +25,7 @@ func New(c *container.Container) Handlers {
 		TwoFA: adminauthtransport.NewAdmin2FAHandler(
 			admin2FATOTPTransportAdapter{totp: c.TOTPService},
 			admin2FAAuthTransportAdapter{auth: c.AuthService},
-			admin2FAChallengeStoreAdapter{},
+			totpchallenge.New(challenge.RevocationKey, challenge.FailureKey, challenge.TTL, challenge.MaxFailures),
 			recorder,
 		),
 		UserTwoFA: adminauthtransport.NewAdminUser2FAHandler(

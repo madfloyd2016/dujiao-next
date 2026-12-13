@@ -3,6 +3,8 @@ package userauthhttp
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/dujiao-next/internal/constants"
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
+	"github.com/dujiao-next/internal/platform/http/response"
 
 	"github.com/gin-gonic/gin"
 )
@@ -62,11 +65,10 @@ func (sourceTest2FAAuth) GetUserEmail(uint) (string, error) {
 
 type sourceTestChallengeStore struct{}
 
-func (sourceTestChallengeStore) IsRevoked(context.Context, string) bool { return false }
-func (sourceTestChallengeStore) BumpFails(context.Context, string) int64 {
-	return 0
+func (sourceTestChallengeStore) Claim(context.Context, string) (string, error) { return "claimed", nil }
+func (sourceTestChallengeStore) Fail(context.Context, string, string) (bool, error) {
+	return false, nil
 }
-func (sourceTestChallengeStore) Revoke(context.Context, string) {}
 
 type sourceTestLoginRecord struct {
 	source string
@@ -111,6 +113,37 @@ func TestVerifyUser2FAPreservesExternalLoginSource(t *testing.T) {
 			}
 			if loginRecorder.records[0].status != constants.LoginLogStatusSuccess {
 				t.Fatalf("login status = %q", loginRecorder.records[0].status)
+			}
+		})
+	}
+}
+
+type blockedChallengeStore struct {
+	User2FAChallengeStore
+	err error
+}
+
+func (s blockedChallengeStore) Claim(context.Context, string) (string, error) { return "", s.err }
+
+func TestUserChallengeRequiredBeforeVerification(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		store User2FAChallengeStore
+		want  int
+	}{
+		{"missing", nil, response.CodeInternal},
+		{"unavailable", blockedChallengeStore{err: errors.New("unavailable")}, response.CodeInternal},
+		{"consumed", blockedChallengeStore{}, response.CodeUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := NewUser2FAHandler(struct{ User2FATOTPService }{}, sourceTest2FAAuth{}, tc.store, nil)
+			out := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(out)
+			c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(`{"challenge_token":"sample","code":"example"}`))
+			handler.VerifyUser2FA(c)
+			var got response.Response
+			if err := json.Unmarshal(out.Body.Bytes(), &got); err != nil || got.StatusCode != tc.want {
+				t.Fatalf("unexpected response %s, error=%v", out.Body, err)
 			}
 		})
 	}

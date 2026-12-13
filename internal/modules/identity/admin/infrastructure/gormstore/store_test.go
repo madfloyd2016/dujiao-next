@@ -142,3 +142,28 @@ func TestStoreSoftDeleteExcludesAdminFromReadsAndMutations(t *testing.T) {
 		t.Fatalf("deleted admin was mutated: %#v", persisted)
 	}
 }
+
+func TestRecordLoginPreservesConcurrentCredentialChange(t *testing.T) {
+	store := New(setupStoreTestDB(t))
+	account := &admindomain.Admin{Username: "owner", PasswordHash: "initial"}
+	if err := store.Create(account); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := *account
+	account.PasswordHash = "updated"
+	account.TokenVersion++
+	if err := store.Update(account); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := store.RecordLogin(snapshot.ID, snapshot.TokenVersion, now); err == nil {
+		t.Fatal("stale session was accepted")
+	}
+	if err := store.RecordLogin(account.ID, account.TokenVersion, now); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetByID(account.ID)
+	if err != nil || got == nil || got.PasswordHash != account.PasswordHash || got.TokenVersion != account.TokenVersion || got.LastLoginAt == nil || !got.LastLoginAt.Equal(now) {
+		t.Fatalf("login did not preserve changed account: %v", err)
+	}
+}

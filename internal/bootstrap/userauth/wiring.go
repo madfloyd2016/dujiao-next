@@ -2,7 +2,9 @@ package userauthwiring
 
 import (
 	"github.com/dujiao-next/internal/app/container"
+	"github.com/dujiao-next/internal/bootstrap/totpchallenge"
 	captchahttp "github.com/dujiao-next/internal/modules/captcha/transport/http"
+	"github.com/dujiao-next/internal/modules/identity/userauth/challenge"
 	userauthtransport "github.com/dujiao-next/internal/modules/identity/userauth/transport/http"
 )
 
@@ -51,7 +53,7 @@ func New(c *container.Container) Handlers {
 		TwoFA: userauthtransport.NewUser2FAHandler(
 			user2FATOTPTransportAdapter{totp: c.UserTOTPService},
 			user2FAAuthTransportAdapter{auth: c.UserAuthService, users: c.UserStore},
-			user2FAChallengeStoreAdapter{},
+			totpchallenge.New(challenge.RevocationKey, challenge.FailureKey, challenge.TTL, challenge.MaxFailures),
 			recorder,
 		),
 		TelegramOIDC: userauthtransport.NewUserTelegramOIDCHandler(

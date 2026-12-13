@@ -14,10 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const (
-	challengeMaxFailures = 5
-)
-
 var (
 	ErrNotFound            = errors.New("not found")
 	ErrTOTPAlreadyEnabled  = errors.New("totp already enabled")
@@ -68,9 +64,8 @@ type AuthLoginResult struct {
 
 // ChallengeStore 管理挑战失败计数与撤销。
 type ChallengeStore interface {
-	IsRevoked(ctx context.Context, jti string) bool
-	BumpFails(ctx context.Context, jti string) int64
-	Revoke(ctx context.Context, jti string)
+	Claim(ctx context.Context, jti string) (ticket string, err error)
+	Fail(ctx context.Context, jti, ticket string) (locked bool, err error)
 }
 
 // AdminLoginRecorder 记录管理员登录审计日志。
@@ -309,17 +304,31 @@ func (h *Admin2FAHandler) Verify2FA(c *gin.Context) {
 		ginutil.RespondError(c, response.CodeUnauthorized, "error.totp_challenge_invalid", nil)
 		return
 	}
-	ctx := context.Background()
-	if h.challenges != nil && h.challenges.IsRevoked(ctx, claims.JTI) {
+	unavailable := func(err error) {
+		h.writeLoginLog(c, claims.AdminID, "", constants.AdminLoginEventLogin2FAVerify, constants.AdminLoginStatusFailed, constants.AdminLoginFailInternal, nil)
+		ginutil.RespondError(c, response.CodeInternal, "error.totp_challenge_unavailable", err)
+	}
+	if h.challenges == nil {
+		unavailable(errors.New("two-factor challenge store is missing"))
+		return
+	}
+	ctx := c.Request.Context()
+	ticket, err := h.challenges.Claim(ctx, claims.JTI)
+	if err != nil {
+		unavailable(err)
+		return
+	}
+	if ticket == "" {
 		ginutil.RespondError(c, response.CodeUnauthorized, "error.totp_challenge_invalid", nil)
 		return
 	}
 	verifyErr := h.verifyChallengeAttempt(claims.AdminID, req.Code, req.RecoveryCode)
 	username, _ := h.auth.GetAdminUsername(claims.AdminID)
 	if verifyErr != nil {
-		failCnt := int64(0)
-		if h.challenges != nil {
-			failCnt = h.challenges.BumpFails(ctx, claims.JTI)
+		locked, err := h.challenges.Fail(ctx, claims.JTI, ticket)
+		if err != nil {
+			unavailable(err)
+			return
 		}
 		event := constants.AdminLoginEventLogin2FAVerify
 		failReason := constants.AdminLoginFailInvalidTOTPCode
@@ -328,10 +337,7 @@ func (h *Admin2FAHandler) Verify2FA(c *gin.Context) {
 			failReason = constants.AdminLoginFailInvalidRecoveryCode
 		}
 		h.writeLoginLog(c, claims.AdminID, username, event, constants.AdminLoginStatusFailed, failReason, nil)
-		if failCnt >= challengeMaxFailures {
-			if h.challenges != nil {
-				h.challenges.Revoke(ctx, claims.JTI)
-			}
+		if locked {
 			ginutil.RespondError(c, response.CodeUnauthorized, "error.totp_too_many_attempts", nil)
 			return
 		}
@@ -344,9 +350,6 @@ func (h *Admin2FAHandler) Verify2FA(c *gin.Context) {
 			ginutil.RespondError(c, response.CodeUnauthorized, "error.totp_challenge_invalid", nil)
 		}
 		return
-	}
-	if h.challenges != nil {
-		h.challenges.Revoke(ctx, claims.JTI)
 	}
 	loginRes, err := h.auth.CompleteLoginAfter2FA(claims.AdminID)
 	if err != nil {

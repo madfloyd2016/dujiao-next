@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/casbin/casbin/v3"
@@ -37,7 +38,7 @@ g = _, _
 e = some(where (p.eft == allow))
 
 [matchers]
-m = (g(r.sub, p.sub) || r.sub == p.sub) && keyMatch2(r.obj, p.obj) && (r.act == p.act || p.act == "*")
+m = (g(r.sub, p.sub) || r.sub == p.sub) && routeMatch(r.obj, p.obj) && (r.act == p.act || p.act == "*")
 `
 
 // Policy 权限策略
@@ -73,7 +74,7 @@ func NewService(db *gorm.DB) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init authz enforcer failed: %w", err)
 	}
-	enforcer.AddFunction("keyMatch2", util.KeyMatch2Func)
+	enforcer.AddFunction("routeMatch", routeMatch)
 	enforcer.EnableAutoSave(true)
 
 	if err := enforcer.LoadPolicy(); err != nil {
@@ -91,10 +92,71 @@ func (s *Service) Enforcer() *casbin.SyncedEnforcer {
 	return s.enforcer
 }
 
+// routeMatch treats a named Gin parameter as a single parameter, never a
+// sibling static endpoint such as an export or batch operation. EnforceAdmin
+// also accepts concrete numeric IDs outside of the HTTP middleware.
+func routeMatch(args ...interface{}) (interface{}, error) {
+	if len(args) != 2 {
+		return false, nil
+	}
+	path, pathOK := args[0].(string)
+	pattern, patternOK := args[1].(string)
+	if !pathOK || !patternOK {
+		return false, nil
+	}
+	if path == pattern {
+		return true, nil
+	}
+	if !strings.Contains(pattern, ":") {
+		return util.KeyMatch(path, pattern), nil
+	}
+	parts := strings.Split(path, "/")
+	segments := strings.Split(pattern, "/")
+	for i, segment := range segments {
+		if i >= len(parts) {
+			return false, nil
+		}
+		if segment == "*" {
+			return true, nil
+		}
+		if parts[i] == segment {
+			continue
+		}
+		if !strings.HasPrefix(segment, ":") {
+			return false, nil
+		}
+		if _, err := strconv.ParseUint(parts[i], 10, 64); err != nil {
+			return false, nil
+		}
+	}
+	return len(segments) == len(parts), nil
+}
+
+// SuperAdminOnly is a hard boundary above persisted Casbin grants, including
+// legacy wildcards and API tokens. Only interactive super admins bypass RBAC.
+func SuperAdminOnly(object string) bool {
+	obj := NormalizeObject(object)
+	switch obj {
+	case "/admin/authz/me", "/admin/card-secrets/stats", "/admin/card-secrets/batches", "/admin/card-secrets/template":
+		return false
+	case "/admin/system/update/start", "/admin/system/update/rollback", "/admin/system/restart":
+		return true
+	}
+	for _, prefix := range []string{"/admin/authz", "/admin/card-secrets", "/admin/gift-cards"} {
+		if obj == prefix || strings.HasPrefix(obj, prefix+"/") {
+			return true
+		}
+	}
+	return strings.HasPrefix(obj, "/admin/users/") && strings.HasSuffix(obj, "/2fa")
+}
+
 // Enforce 执行授权判断
 func (s *Service) Enforce(sub, obj, act string) (bool, error) {
 	if s == nil || s.enforcer == nil {
 		return false, fmt.Errorf("authz service unavailable")
+	}
+	if SuperAdminOnly(obj) {
+		return false, nil
 	}
 	return s.enforcer.Enforce(strings.TrimSpace(sub), NormalizeObject(obj), NormalizeAction(act))
 }
@@ -220,6 +282,9 @@ func (s *Service) DeleteRole(role string) error {
 func (s *Service) GrantRolePolicy(role, object, action string) error {
 	if IsImmutableBuiltinRole(role) {
 		return ErrImmutableBuiltinRole
+	}
+	if SuperAdminOnly(object) {
+		return fmt.Errorf("operation requires a super administrator")
 	}
 	normalizedRole, err := s.EnsureRole(role)
 	if err != nil {
@@ -356,6 +421,9 @@ func (s *Service) GetAdminPolicies(adminID uint) ([]Policy, error) {
 
 	appendRules := func(rules [][]string) {
 		for _, item := range convertPolicies(rules) {
+			if SuperAdminOnly(item.Object) {
+				continue
+			}
 			key := item.Subject + "|" + item.Object + "|" + item.Action
 			policyMap[key] = item
 		}

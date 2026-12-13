@@ -379,8 +379,13 @@ func (h *AdminHandler) UpdateAdminUser(c *gin.Context) {
 			return
 		}
 		if normalized != user.Email {
+			if !ginutil.IsSuperAdmin(c) {
+				ginutil.RespondError(c, response.CodeForbidden, "error.forbidden", nil)
+				return
+			}
 			user.Email = normalized
 			updated = true
+			revokeToken = true
 		}
 	}
 	if req.Nickname != nil {
@@ -397,6 +402,10 @@ func (h *AdminHandler) UpdateAdminUser(c *gin.Context) {
 	if req.Password != nil {
 		trimmed := strings.TrimSpace(*req.Password)
 		if trimmed != "" {
+			if !ginutil.IsSuperAdmin(c) {
+				ginutil.RespondError(c, response.CodeForbidden, "error.forbidden", nil)
+				return
+			}
 			hashed, err := bcrypt.GenerateFromPassword([]byte(trimmed), bcrypt.DefaultCost)
 			if err != nil {
 				ginutil.RespondError(c, response.CodeInternal, "error.user_update_failed", err)
@@ -433,6 +442,10 @@ func (h *AdminHandler) UpdateAdminUser(c *gin.Context) {
 	}
 
 	if req.EmailVerified != nil {
+		if *req.EmailVerified != (user.EmailVerifiedAt != nil) && !ginutil.IsSuperAdmin(c) {
+			ginutil.RespondError(c, response.CodeForbidden, "error.forbidden", nil)
+			return
+		}
 		if *req.EmailVerified {
 			if user.EmailVerifiedAt == nil {
 				now := time.Now()

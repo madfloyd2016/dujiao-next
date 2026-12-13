@@ -29,6 +29,7 @@ type Store interface {
 	ListByIDs([]uint) ([]userdomain.User, error)
 	Create(*userdomain.User) error
 	Update(*userdomain.User) error
+	RecordLogin(id uint, tokenVersion uint64, at time.Time) error
 	List(ListFilter) ([]userdomain.User, int64, error)
 	BatchUpdateStatus([]uint, string) error
 	UpdateTOTPPending(uint, string, time.Time) error

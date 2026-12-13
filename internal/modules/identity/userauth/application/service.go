@@ -20,7 +20,6 @@ import (
 	telegramauthapp "github.com/dujiao-next/internal/modules/identity/telegramauth/application"
 	settingsapp "github.com/dujiao-next/internal/modules/settings/application"
 
-	"github.com/dujiao-next/internal/cache"
 	"github.com/dujiao-next/internal/config"
 	"github.com/dujiao-next/internal/constants"
 	emailverificationcontract "github.com/dujiao-next/internal/modules/identity/emailverification/contract"
@@ -349,12 +348,11 @@ func (s *Service) Register(email, password, code, inviteCode string, agreementAc
 	}
 
 	user.LastLoginAt = &now
-	if err := s.userRepo.Update(user); err != nil {
+	if err := s.userRepo.RecordLogin(user.ID, user.TokenVersion, now); err != nil {
 		return nil, "", time.Time{}, err
 	}
-	_ = cache.SetUserAuthState(context.Background(), cache.BuildUserAuthState(user))
 
-	// 分配默认会员等级（必须在最后一次 Update 之后，避免被覆盖）
+	// 分配默认会员等级
 	if s.memberLevelSvc != nil {
 		_ = s.memberLevelSvc.AssignDefaultLevel(user.ID)
 	}
@@ -410,10 +408,9 @@ func (s *Service) LoginStep1(email, password string, rememberMe bool) (*UserLogi
 	}
 	now := time.Now()
 	user.LastLoginAt = &now
-	if err := s.userRepo.Update(user); err != nil {
+	if err := s.userRepo.RecordLogin(user.ID, user.TokenVersion, now); err != nil {
 		return nil, err
 	}
-	_ = cache.SetUserAuthState(context.Background(), cache.BuildUserAuthState(user))
 
 	return &UserLoginResult{
 		RequiresTOTP: false,
@@ -504,10 +501,9 @@ func (s *Service) CompleteLoginAfter2FA(userID uint, rememberMe bool) (*UserLogi
 	}
 	now := time.Now()
 	user.LastLoginAt = &now
-	if err := s.userRepo.Update(user); err != nil {
+	if err := s.userRepo.RecordLogin(user.ID, user.TokenVersion, now); err != nil {
 		return nil, err
 	}
-	_ = cache.SetUserAuthState(context.Background(), cache.BuildUserAuthState(user))
 	return &UserLoginResult{RequiresTOTP: false, User: user, Token: token, ExpiresAt: expiresAt}, nil
 }
 

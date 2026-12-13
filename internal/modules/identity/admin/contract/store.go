@@ -13,6 +13,7 @@ type Store interface {
 	Count() (int64, error)
 	Create(*admindomain.Admin) error
 	Update(*admindomain.Admin) error
+	RecordLogin(id uint, tokenVersion uint64, at time.Time) error
 	Delete(uint) error
 	UpdateTOTPPending(uint, string, time.Time) error
 	UpdateTOTPEnabled(uint, string, time.Time, string) error
