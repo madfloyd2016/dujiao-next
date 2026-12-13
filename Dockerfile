@@ -29,12 +29,12 @@ RUN cd user  && pnpm run build
 
 # ---- 阶段 2：构建内嵌前端的 Go 二进制 ----
 # 版本必须 >= go.mod 的 go 指令，官方镜像默认 GOTOOLCHAIN=local 不会自动拉取更高工具链。
-FROM --platform=$BUILDPLATFORM golang:1.26.5-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS builder
 
 ARG TARGETOS
 ARG TARGETARCH
 ARG TARGETVARIANT
-ARG APP_VERSION=v1.0.0
+ARG APP_VERSION=v0.0.0-secure.dev
 RUN echo "Building for $TARGETOS/$TARGETARCH$TARGETVARIANT"
 
 WORKDIR /src
@@ -54,19 +54,23 @@ RUN set -eux; \
     export GOOS="$TARGETOS" GOARCH="$TARGETARCH"; \
     if [ "$TARGETARCH" = "arm" ] && [ -n "$TARGETVARIANT" ]; then export GOARM="${TARGETVARIANT#v}"; fi; \
     if [ "$TARGETARCH" = "amd64" ] && [ -n "$TARGETVARIANT" ]; then export GOAMD64="${TARGETVARIANT#v}"; fi; \
-    go build -trimpath -tags release,fullstack -ldflags="-s -w -X github.com/dujiao-next/internal/version.Version=${APP_VERSION} -X github.com/dujiao-next/internal/version.BuildType=release" -o /out/dujiao-next ./cmd/server
+    go build -trimpath -tags release,fullstack -ldflags="-s -w -X github.com/dujiao-next/internal/version.Version=${APP_VERSION}" -o /out/dujiao-next ./cmd/server
 
 # ---- 阶段 3：运行时 ----
-FROM alpine:latest
+FROM alpine:3.23
 
 WORKDIR /app
 
 RUN apk --no-cache add ca-certificates tzdata \
-    && mkdir -p /app/db /app/uploads /app/logs
+    && addgroup -g 10001 -S dujiao \
+    && adduser -u 10001 -S -D -H -G dujiao dujiao \
+    && mkdir -p /app/db /app/uploads /app/logs \
+    && chown dujiao:dujiao /app/db /app/uploads /app/logs
 
 COPY --from=builder /out/dujiao-next /app/dujiao-next
 COPY config.yml.example /app/config.yml.example
 
+USER 10001:10001
 EXPOSE 8080
 
 CMD ["./dujiao-next"]

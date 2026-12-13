@@ -9,6 +9,14 @@ db/
 uploads/
 logs/
 config.yml
+**/.env*
+**/config.yml
+**/*.key
+**/*.pem
+**/*.p12
+**/*.db*
+**/*.tar.gz
+**/.npmrc
 *.db
 *.log
 
