@@ -245,6 +245,7 @@ func SetupRouter(cfg *config.Config, c *container.Container) *gin.Engine {
 	// middleware.RequestIDMiddleware 必须前置于 middleware.RecoveryMiddleware：panic 日志与响应都依赖 request_id。
 	r.Use(middleware.RequestIDMiddleware())
 	r.Use(middleware.RecoveryMiddleware())
+	r.Use(middleware.SecurityHeaders(cfg.Web.AdminPath, cfg.Server.TrustedProxies))
 	r.Use(middleware.LoggerMiddleware(log))
 	r.Use(middleware.CORSMiddleware(cfg.CORS))
 	r.Use(middleware.CallbackRouteMiddleware(c.SettingService, paymentCallbackHandler, paymentWebhookHandler, upstreamHandler))
@@ -255,7 +256,6 @@ func SetupRouter(cfg *config.Config, c *container.Container) *gin.Engine {
 	// SVG 额外强制下载。
 	r.Group("/uploads", func(c *gin.Context) {
 		c.Header("Content-Security-Policy", "sandbox; script-src 'none'")
-		c.Header("X-Content-Type-Options", "nosniff")
 		if strings.EqualFold(path.Ext(c.Request.URL.Path), ".svg") {
 			c.Header("Content-Disposition", "attachment")
 		}

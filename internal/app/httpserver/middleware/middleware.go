@@ -3,6 +3,7 @@ package middleware
 import (
 	resellercontract "github.com/dujiao-next/internal/modules/reseller/contract"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -84,8 +85,9 @@ func resolveAllowedOrigin(origin string, allowedOrigins []string, allowCredentia
 	}
 	for _, allowed := range allowedOrigins {
 		if allowed == "*" {
-			if allowCredentials && origin != "" {
-				return origin
+			if allowCredentials {
+				// A wildcard must never authorize credentialed cross-origin requests.
+				continue
 			}
 			return "*"
 		}
@@ -456,4 +458,58 @@ func newHS256JWTParser() *jwt.Parser {
 
 func isActiveUserStatus(status string) bool {
 	return strings.ToLower(strings.TrimSpace(status)) == constants.UserStatusActive
+}
+
+// SecurityHeaders 仅对后台禁用嵌入，商城需要支持 Telegram Mini App 和支付跳转。
+// 上传目录在此后会设置更严格的沙箱策略。
+func SecurityHeaders(adminPath string, trustedProxies []string) gin.HandlerFunc {
+	// configureTrustedProxies 已验证地址，直接连接到本站的可信代理才可声明外部 HTTPS。
+	var proxies []netip.Prefix
+	for _, raw := range trustedProxies {
+		s := strings.TrimSpace(raw)
+		if ip, err := netip.ParseAddr(s); err == nil {
+			ip = ip.Unmap()
+			proxies = append(proxies, netip.PrefixFrom(ip, ip.BitLen()))
+		} else if prefix, err := netip.ParsePrefix(s); err == nil && prefix.Bits() > 0 {
+			proxies = append(proxies, prefix)
+		}
+	}
+	isHTTPS := func(c *gin.Context) bool {
+		if c.Request.TLS != nil {
+			return true
+		}
+		if !strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+			return false
+		}
+		peer, err := netip.ParseAddr(c.RemoteIP())
+		if err == nil {
+			for _, proxy := range proxies {
+				if proxy.Contains(peer.Unmap()) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return func(c *gin.Context) {
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
+		if isHTTPS(c) {
+			c.Header("Strict-Transport-Security", "max-age=31536000")
+		}
+		path := c.Request.URL.Path
+		isAdmin := adminPath != "" && (path == adminPath || strings.HasPrefix(path, adminPath+"/"))
+		isAdminAPI := path == "/api/v1/admin" || strings.HasPrefix(path, "/api/v1/admin/")
+		policy := "base-uri 'self'; object-src 'none'"
+		if isAdmin || isAdminAPI {
+			c.Header("X-Frame-Options", "DENY")
+			c.Header("Referrer-Policy", "no-referrer")
+			policy += "; frame-ancestors 'none'; script-src 'self' https://challenges.cloudflare.com"
+		}
+		if isAdminAPI {
+			c.Header("Cache-Control", "no-store")
+		}
+		c.Header("Content-Security-Policy", policy)
+		c.Next()
+	}
 }

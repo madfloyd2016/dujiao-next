@@ -222,7 +222,7 @@ type CORSConfig struct {
 }
 
 var (
-	defaultCORSAllowedOrigins = []string{"*"}
+	defaultCORSAllowedOrigins = []string{}
 	defaultCORSAllowedMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions, http.MethodPatch}
 	defaultCORSAllowedHeaders = []string{
 		"Content-Type",
@@ -321,9 +321,9 @@ func Load() *Config {
 	// 设置默认值（可选）
 	viper.SetDefault("app.secret_key", "change-me-32-byte-secret-key!!")
 	viper.SetDefault("app.totp_issuer", "Dujiao-Next")
-	viper.SetDefault("server.host", "0.0.0.0")
+	viper.SetDefault("server.host", "127.0.0.1")
 	viper.SetDefault("server.port", "8080")
-	viper.SetDefault("server.mode", "debug")
+	viper.SetDefault("server.mode", "release")
 	viper.SetDefault("server.trusted_proxies", []string{"127.0.0.1/32", "::1/128"})
 	viper.SetDefault("log.dir", "")
 	viper.SetDefault("log.filename", "app.log")
@@ -338,7 +338,7 @@ func Load() *Config {
 	viper.SetDefault("database.pool.conn_max_lifetime_seconds", 0)
 	viper.SetDefault("database.pool.conn_max_idle_time_seconds", 0)
 	viper.SetDefault("jwt.secret", "change-me-in-production")
-	viper.SetDefault("jwt.expire_hours", 24)
+	viper.SetDefault("jwt.expire_hours", 4)
 	viper.SetDefault("user_jwt.secret", "user-change-me-in-production")
 	viper.SetDefault("user_jwt.expire_hours", 24)
 	viper.SetDefault("user_jwt.remember_me_expire_hours", 168)
@@ -386,7 +386,7 @@ func Load() *Config {
 	viper.SetDefault("cors.allowed_origins", DefaultCORSAllowedOrigins())
 	viper.SetDefault("cors.allowed_methods", DefaultCORSAllowedMethods())
 	viper.SetDefault("cors.allowed_headers", DefaultCORSAllowedHeaders())
-	viper.SetDefault("cors.allow_credentials", true)
+	viper.SetDefault("cors.allow_credentials", false)
 	viper.SetDefault("cors.max_age", 600)
 	viper.SetDefault("security.login_rate_limit.window_seconds", 300)
 	viper.SetDefault("security.login_rate_limit.max_attempts", 5)
@@ -435,7 +435,7 @@ func Load() *Config {
 	viper.SetDefault("reseller.main_hosts", []string{"localhost", "127.0.0.1", "::1"})
 	viper.SetDefault("reseller.trusted_forwarded_host", false)
 	viper.SetDefault("reseller.subdomain_base", "")
-	viper.SetDefault("reseller.self_apply_enabled", true)
+	viper.SetDefault("reseller.self_apply_enabled", false)
 	viper.SetDefault("reseller.settlement_confirm_days", 7)
 
 	// 环境变量支持

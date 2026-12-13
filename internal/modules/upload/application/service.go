@@ -86,7 +86,7 @@ func (s *Service) SaveFileWithMeta(file *multipart.FileHeader, scene string) (*c
 
 	// 读取文件头部识别 MIME 类型
 	buffer := make([]byte, 512)
-	_, err = src.Read(buffer)
+	n, err := src.Read(buffer)
 	if err != nil && err != io.EOF {
 		return nil, err
 	}
@@ -94,6 +94,7 @@ func (s *Service) SaveFileWithMeta(file *multipart.FileHeader, scene string) (*c
 		return nil, err
 	}
 
+	buffer = buffer[:n]
 	contentType := http.DetectContentType(buffer)
 	// http.DetectContentType 无法识别 SVG，需根据扩展名和内容特征补充判断
 	if ext == ".svg" && isSVGContent(buffer) {
@@ -286,54 +287,73 @@ func validateSVGSafety(data []byte) error {
 }
 
 func decodeWebPDimensions(src io.ReadSeeker) (int, int, error) {
-	if _, err := src.Seek(0, 0); err != nil {
+	size, err := src.Seek(0, io.SeekEnd)
+	if err != nil {
 		return 0, 0, err
 	}
-
-	header := make([]byte, 12)
-	if _, err := io.ReadFull(src, header); err != nil {
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
 		return 0, 0, err
 	}
-	if string(header[0:4]) != "RIFF" || string(header[8:12]) != "WEBP" {
+	var header [12]byte
+	if _, err := io.ReadFull(src, header[:]); err != nil {
+		return 0, 0, err
+	}
+	if string(header[:4]) != "RIFF" || string(header[8:]) != "WEBP" {
 		return 0, 0, fmt.Errorf("无效的 WebP 文件头")
 	}
 
-	for {
-		chunkHeader := make([]byte, 8)
-		if _, err := io.ReadFull(src, chunkHeader); err != nil {
+	// RIFF 大小包括 WEBP 标识，块大小不包括奇数字节后的填充。
+	// 所有长度以 int64 校验，仅读取图像尺寸需要的固定长度前缀。
+	remaining := int64(binary.LittleEndian.Uint32(header[4:8])) - 4
+	if remaining < 8 || remaining > size-12 {
+		return 0, 0, fmt.Errorf("无效的 WebP 文件长度")
+	}
+	var chunk [8]byte
+	var data [10]byte
+	for remaining >= 8 {
+		if _, err := io.ReadFull(src, chunk[:]); err != nil {
 			return 0, 0, err
 		}
-		chunkType := string(chunkHeader[0:4])
-		chunkSize := int(binary.LittleEndian.Uint32(chunkHeader[4:8]))
-		if chunkSize < 0 {
-			return 0, 0, fmt.Errorf("无效的 WebP chunk")
+		remaining -= 8
+		length := int64(binary.LittleEndian.Uint32(chunk[4:]))
+		padded := length + length%2
+		if padded > remaining {
+			return 0, 0, fmt.Errorf("无效的 WebP 块长度")
 		}
+		remaining -= padded
 
-		data := make([]byte, chunkSize)
-		if _, err := io.ReadFull(src, data); err != nil {
-			return 0, 0, err
-		}
-
-		if chunkType == "VP8X" {
-			if len(data) < 10 {
-				return 0, 0, fmt.Errorf("VP8X chunk 长度不足")
+		kind := string(chunk[:4])
+		switch kind {
+		case "VP8X", "VP8 ", "VP8L":
+		default:
+			if _, err := src.Seek(padded, io.SeekCurrent); err != nil {
+				return 0, 0, err
 			}
+			continue
+		}
+		need := 10
+		if kind == "VP8L" {
+			need = 5
+		}
+		if length < int64(need) {
+			return 0, 0, fmt.Errorf("WebP 图像块长度不足")
+		}
+		if _, err := io.ReadFull(src, data[:need]); err != nil {
+			return 0, 0, err
+		}
+		switch kind {
+		case "VP8X":
 			width := 1 + int(data[4]) + int(data[5])<<8 + int(data[6])<<16
 			height := 1 + int(data[7]) + int(data[8])<<8 + int(data[9])<<16
 			return width, height, nil
-		}
-		if chunkType == "VP8 " {
-			if len(data) < 10 {
-				return 0, 0, fmt.Errorf("VP8 chunk 长度不足")
-			}
+		case "VP8 ":
 			width := int(binary.LittleEndian.Uint16(data[6:8]) & 0x3FFF)
 			height := int(binary.LittleEndian.Uint16(data[8:10]) & 0x3FFF)
-			return width, height, nil
-		}
-		if chunkType == "VP8L" {
-			if len(data) < 5 {
-				return 0, 0, fmt.Errorf("VP8L chunk 长度不足")
+			if data[3] != 0x9d || data[4] != 0x01 || data[5] != 0x2a || width == 0 || height == 0 {
+				return 0, 0, fmt.Errorf("VP8 图像头无效")
 			}
+			return width, height, nil
+		case "VP8L":
 			if data[0] != 0x2f {
 				return 0, 0, fmt.Errorf("VP8L 签名无效")
 			}
@@ -342,11 +362,6 @@ func decodeWebPDimensions(src io.ReadSeeker) (int, int, error) {
 			height := int((bits>>14)&0x3FFF) + 1
 			return width, height, nil
 		}
-
-		if chunkSize%2 == 1 {
-			if _, err := src.Seek(1, io.SeekCurrent); err != nil {
-				return 0, 0, err
-			}
-		}
 	}
+	return 0, 0, fmt.Errorf("未找到 WebP 图像块")
 }

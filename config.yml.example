@@ -8,9 +8,9 @@ app:
   totp_issuer: Dujiao-Next                          # 后台 2FA 验证器中显示的发行方名称（避免 & 等特殊字符）
 
 server:
-  host: 0.0.0.0
+  host: 127.0.0.1  # 同机反代。Docker 容器内改为 0.0.0.0，仅在宿主机回环发布
   port: 8080
-  mode: debug  # debug 或 release
+  mode: release
   # 仅信任实际反向代理的地址或网段。留空表示完全不信任转发头、直接使用 TCP 来源地址。
   # 同机 Nginx 使用下面默认值；Docker/CDN 部署必须改成真实代理网段，禁止配置 0.0.0.0/0 或 ::/0。
   trusted_proxies:
@@ -36,7 +36,7 @@ database:
 
 jwt:
   secret: your-secret-key-change-in-production-please
-  expire_hours: 24  # Token 有效期（小时）
+  expire_hours: 4  # Token 有效期（小时）
 
 user_jwt:
   secret: user-secret-key-change-in-production-please
@@ -111,8 +111,7 @@ upload:
   max_height: 4096
 
 cors:
-  allowed_origins:
-    - "*"
+  allowed_origins: []  # 前后台同源时留空。跨域时仅填可信的完整 HTTPS 来源
   allowed_methods:
     - GET
     - POST
@@ -128,7 +127,7 @@ cors:
     - Cache-Control
     - X-Requested-With
     - X-CSRF-Token
-  allow_credentials: true
+  allow_credentials: false
   max_age: 600
 
 security:
@@ -150,7 +149,7 @@ security:
     require_special: false
 
 email:
-  enabled: true
+  enabled: false
   host: smtp.xxx.com
   port: 465
   username: your-username
@@ -184,7 +183,7 @@ reseller:
   # 生产启用前请配置为已经做好 wildcard DNS/TLS 的域名，例如 shop.example.com。
   subdomain_base: ""
   # 是否允许普通用户在个人中心自助提交分销商申请。
-  self_apply_enabled: true
+  self_apply_enabled: false
   # 分销利润入账后转为「可提现」的确认天数（0 表示即时到账，最大 3650）。
   # 退款扣减会与同一订单的未到账利润一起在确认时生效，确认期内退款不会误冻结账户。
   settlement_confirm_days: 7
