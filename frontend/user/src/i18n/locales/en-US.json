@@ -1126,13 +1126,14 @@
       "hasAccount": "Already have an account? Login",
       "agreementPrefix": "I have read and agree to ",
       "agreementAnd": " and ",
+      "agreementRequiredLabel": "Required",
       "allowedEmailDomainsHint": "Only these email domains can register: {domains}",
       "noAllowedEmailDomainsHint": "No email domains are currently allowed. Please contact the administrator.",
       "errors": {
         "emailRequired": "Please enter email first",
         "sendCodeFailed": "Failed to send code",
         "registerFailed": "Registration failed, please check input",
-        "agreementRequired": "Please read and agree to the Privacy Policy and Terms of Service first",
+        "agreementRequired": "Check the box to confirm you agree to the Privacy Policy and Terms of Service.",
         "emailDomainNotAllowed": "This email domain cannot register. Please use: {domains}",
         "emailDomainUnavailable": "No email domains are currently allowed. Please contact the administrator.",
         "inviteCodeRequired": "Please enter an invite code"

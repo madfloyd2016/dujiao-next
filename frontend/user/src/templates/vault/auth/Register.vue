@@ -154,21 +154,13 @@
             </div>
 
             <!-- 协议 -->
-            <label class="flex items-start gap-3 rounded-2xl border bg-muted px-4 py-3 text-sm leading-6 text-muted-foreground">
-              <input v-model="agreed" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ui-accent)]" />
-              <span>
-                {{ t('auth.register.agreementPrefix') }}
-                <RouterLink to="/privacy" target="_blank" rel="noopener noreferrer" class="font-semibold text-primary hover:underline">{{ t('footer.privacy') }}</RouterLink>
-                {{ t('auth.register.agreementAnd') }}
-                <RouterLink to="/terms" target="_blank" rel="noopener noreferrer" class="font-semibold text-primary hover:underline">{{ t('footer.terms') }}</RouterLink>
-              </span>
-            </label>
+            <RegisterAgreement v-model="agreed" />
 
             <Alert v-if="error" variant="destructive" class="text-center">
               <AlertDescription>{{ error }}</AlertDescription>
             </Alert>
 
-            <Button type="submit" :disabled="userAuthStore.loading || !agreed" class="h-11 w-full rounded-full font-bold">
+            <Button type="submit" :disabled="userAuthStore.loading" class="h-11 w-full rounded-full font-bold">
               <UserPlus v-if="!userAuthStore.loading" class="h-4 w-4" />
               {{ userAuthStore.loading ? t('auth.register.creating') : t('auth.register.create') }}
             </Button>
@@ -188,6 +180,7 @@ import { useI18n } from 'vue-i18n'
 import { ArrowLeft, Mail, Lock, ShieldCheck, Eye, EyeOff, UserPlus, Ticket } from 'lucide-vue-next'
 import ImageCaptcha from '../../../components/captcha/ImageCaptcha.vue'
 import TurnstileCaptcha from '../../../components/captcha/TurnstileCaptcha.vue'
+import RegisterAgreement from '@/components/auth/RegisterAgreement.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'

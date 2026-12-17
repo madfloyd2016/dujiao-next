@@ -156,25 +156,13 @@
               </div>
             </div>
 
-            <label class="flex cursor-pointer items-start gap-3 rounded-[14px] border bg-background px-4 py-3 text-xs text-muted-foreground">
-              <Checkbox v-model="agreed" class="mt-0.5" />
-              <span class="leading-5">
-                {{ t('auth.register.agreementPrefix') }}
-                <RouterLink to="/privacy" target="_blank" rel="noopener noreferrer" class="font-semibold text-foreground underline underline-offset-2">
-                  {{ t('footer.privacy') }}
-                </RouterLink>
-                {{ t('auth.register.agreementAnd') }}
-                <RouterLink to="/terms" target="_blank" rel="noopener noreferrer" class="font-semibold text-foreground underline underline-offset-2">
-                  {{ t('footer.terms') }}
-                </RouterLink>
-              </span>
-            </label>
+            <RegisterAgreement v-model="agreed" />
 
             <Alert v-if="error" variant="destructive" class="text-center">
               <AlertDescription>{{ error }}</AlertDescription>
             </Alert>
 
-            <Button type="submit" :disabled="userAuthStore.loading || !agreed" class="h-11.5 w-full rounded-[11px] bg-primary font-semibold text-primary-foreground shadow-xs hover:bg-primary/90">
+            <Button type="submit" :disabled="userAuthStore.loading" class="h-11.5 w-full rounded-[11px] bg-primary font-semibold text-primary-foreground shadow-xs hover:bg-primary/90">
               <UserPlus v-if="!userAuthStore.loading" class="h-4 w-4" />
               {{ userAuthStore.loading ? t('auth.register.creating') : t('auth.register.create') }}
             </Button>
@@ -196,9 +184,9 @@ import { useI18n } from 'vue-i18n'
 import { ChevronLeft, Eye, EyeOff, Lock, Mail, ShieldCheck, Ticket, UserPlus } from 'lucide-vue-next'
 import ImageCaptcha from '../../../components/captcha/ImageCaptcha.vue'
 import TurnstileCaptcha from '../../../components/captcha/TurnstileCaptcha.vue'
+import RegisterAgreement from '@/components/auth/RegisterAgreement.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useRegister } from '../../../composables/useRegister'

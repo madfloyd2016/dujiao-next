@@ -166,19 +166,7 @@
             </div>
           </div>
 
-          <label class="flex items-start gap-3 rounded-2xl bg-secondary/60 px-4 py-3 text-sm text-muted-foreground transition-colors">
-            <Checkbox v-model="agreed" class="mt-1" />
-            <span class="leading-6">
-              {{ t('auth.register.agreementPrefix') }}
-              <router-link to="/privacy" target="_blank" rel="noopener noreferrer" class="font-semibold text-primary hover:underline">
-                {{ t('footer.privacy') }}
-              </router-link>
-              {{ t('auth.register.agreementAnd') }}
-              <router-link to="/terms" target="_blank" rel="noopener noreferrer" class="font-semibold text-primary hover:underline">
-                {{ t('footer.terms') }}
-              </router-link>
-            </span>
-          </label>
+          <RegisterAgreement v-model="agreed" />
 
           <Alert v-if="error" variant="destructive" class="text-center">
             <AlertDescription>{{ error }}</AlertDescription>
@@ -186,7 +174,7 @@
 
           <Button
             type="submit"
-            :disabled="userAuthStore.loading || !agreed"
+            :disabled="userAuthStore.loading"
             class="h-12 w-full rounded-full bg-foreground font-semibold text-background hover:bg-foreground/85"
           >
             <UserPlus v-if="!userAuthStore.loading" class="h-4 w-4" />
@@ -213,9 +201,9 @@ import { useI18n } from 'vue-i18n'
 import ImageCaptcha from '../../components/captcha/ImageCaptcha.vue'
 import TurnstileCaptcha from '../../components/captcha/TurnstileCaptcha.vue'
 import { ChevronLeft, Mail, Lock, ShieldCheck, Eye, EyeOff, UserPlus, Ticket } from 'lucide-vue-next'
+import RegisterAgreement from '@/components/auth/RegisterAgreement.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useRegister } from '../../composables/useRegister'

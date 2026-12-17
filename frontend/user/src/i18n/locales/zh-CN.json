@@ -1074,13 +1074,14 @@
       "hasAccount": "已有账号？直接登录",
       "agreementPrefix": "我已阅读并同意",
       "agreementAnd": "和",
+      "agreementRequiredLabel": "必选",
       "allowedEmailDomainsHint": "当前仅支持以下邮箱后缀注册：{domains}",
       "noAllowedEmailDomainsHint": "当前未配置允许注册的邮箱后缀，请联系管理员",
       "errors": {
         "emailRequired": "请先输入邮箱",
         "sendCodeFailed": "验证码发送失败",
         "registerFailed": "注册失败，请检查输入",
-        "agreementRequired": "请先阅读并同意隐私政策和服务条款",
+        "agreementRequired": "请先勾选同意隐私政策和服务条款。",
         "emailDomainNotAllowed": "当前邮箱后缀不允许注册，请使用：{domains}",
         "emailDomainUnavailable": "当前未配置允许注册的邮箱后缀，请联系管理员",
         "inviteCodeRequired": "请输入邀请码"

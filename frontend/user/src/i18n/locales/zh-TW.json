@@ -1126,13 +1126,14 @@
       "hasAccount": "已有帳號？直接登入",
       "agreementPrefix": "我已閱讀並同意",
       "agreementAnd": "與",
+      "agreementRequiredLabel": "必選",
       "allowedEmailDomainsHint": "目前僅支援以下信箱後綴註冊：{domains}",
       "noAllowedEmailDomainsHint": "目前未設定允許註冊的信箱後綴，請聯絡管理員",
       "errors": {
         "emailRequired": "請先輸入信箱",
         "sendCodeFailed": "驗證碼發送失敗",
         "registerFailed": "註冊失敗，請檢查輸入",
-        "agreementRequired": "請先閱讀並同意隱私政策與服務條款",
+        "agreementRequired": "請先勾選同意隱私政策與服務條款。",
         "emailDomainNotAllowed": "目前信箱後綴不允許註冊，請使用：{domains}",
         "emailDomainUnavailable": "目前未設定允許註冊的信箱後綴，請聯絡管理員",
         "inviteCodeRequired": "請輸入邀請碼"
